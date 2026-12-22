@@ -23,7 +23,10 @@ const pages = {
   '/host': 'host.html',
   '/display': 'display.html',
   '/style.css': 'style.css',
-  '/common.js': 'common.js'
+  '/common.js': 'common.js',
+  '/manifest.json': 'manifest.json',
+  '/icon-192.png': 'icon-192.png',
+  '/icon-512.png': 'icon-512.png'
 };
 Object.keys(pages).forEach((route) => {
   app.get(route, (req, res) => res.sendFile(path.join(__dirname, pages[route])));
@@ -46,7 +49,7 @@ function freshState() {
     hidden: false,
     ended: false,
     tiebreak: false,
-    bell: 'closed',
+    bell: 'open',
     duration: 3,
     value: 1,
     question: '',
@@ -302,7 +305,7 @@ function resetPoints() {
   S.ended = false;
   S.hidden = false;
   S.tiebreak = false;
-  S.bell = 'closed';
+  S.bell = 'open';
   S.round = freshRound();
   S.lastRuling = null;
   Object.values(S.players).forEach((p) => { p.penalty = false; p.manualLock = false; });
