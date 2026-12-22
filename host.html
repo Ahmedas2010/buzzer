@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>مقدّم - جرس المسابقة</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap wide">
+
+  <div id="loginBox" class="card hidden" style="max-width:420px;margin:40px auto">
+    <h1>🎤 دخول المقدّم</h1>
+    <p class="muted">اكتب الرمز السري</p>
+    <input id="codeIn" type="password" inputmode="numeric" maxlength="12" placeholder="الرمز" autocomplete="off">
+    <button id="loginBtn" class="btn big block">دخول</button>
+    <div id="loginErr" class="err"></div>
+  </div>
+
+  <div id="panel" class="hidden">
+    <div class="top">
+      <h1>🎤 لوحة المقدّم</h1>
+      <button id="exitBtn" class="btn sm dark">خروج</button>
+    </div>
+
+    <div id="restoreBox" class="card hidden">
+      <div class="section-title">السيرفر نسي البيانات (غالبًا انعاد تشغيله)</div>
+      <div class="muted" id="restoreInfo"></div>
+      <button id="restoreBtn" class="btn green">استرجاع النقاط</button>
+      <button id="restoreSkip" class="btn gray">تجاهل</button>
+    </div>
+
+    <div class="card">
+      <div id="statusLine" class="status-line"></div>
+      <div id="practiceBanner" class="banner hidden" style="margin-top:8px">وضع التجربة شغّال: النقاط ما تنحسب</div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">الجرس</div>
+      <div class="row">
+        <button id="openBtn" class="btn green big">فتح الجرس</button>
+        <button id="closeBtn" class="btn red big">قفل الجرس</button>
+      </div>
+      <div class="row"><span class="muted">وقت الإجابة:</span><span id="durBtns"></span></div>
+      <div class="row"><span class="muted">قيمة السؤال:</span><span id="valBtns"></span></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">الحكم</div>
+      <div class="judge">
+        <button id="rightBtn" class="btn green">✓ صح</button>
+        <button id="wrongBtn" class="btn red">✗ غلط</button>
+      </div>
+      <button id="undoBtn" class="btn gray">↩ تراجع عن آخر حكم</button>
+    </div>
+
+    <div class="card">
+      <div class="section-title">السؤال (اختياري)</div>
+      <textarea id="qIn" maxlength="300" placeholder="اكتب نص السؤال ليظهر على الشاشات، أو اتركه فاضي"></textarea>
+      <button id="qShow" class="btn blue">عرض</button>
+      <button id="qClear" class="btn gray">تخطي / مسح</button>
+    </div>
+
+    <div class="card">
+      <div class="section-title">اللاعبون</div>
+      <div id="playersBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">النقاط</div>
+      <div id="unitsBox"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">الوضع والفرق</div>
+      <div class="row">
+        <button id="modeSolo" class="btn">فردي</button>
+        <button id="modeTeams" class="btn">فرق</button>
+      </div>
+      <div id="teamsPart">
+        <div class="row" style="margin-top:8px">
+          <input id="teamName" type="text" maxlength="20" placeholder="اسم الفريق" style="max-width:240px">
+          <span id="swatches"></span>
+          <button id="addTeam" class="btn sm blue">إضافة فريق</button>
+        </div>
+        <div id="teamsList" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">الدخول والتجربة</div>
+      <button id="entryBtn" class="btn"></button>
+      <button id="practiceBtn" class="btn"></button>
+    </div>
+
+    <div class="card">
+      <div class="section-title">الختام</div>
+      <div id="winHost" class="win hidden"></div>
+      <div class="row">
+        <button id="endBtn" class="btn blue">إنهاء المسابقة</button>
+        <button id="hideBtn" class="btn gray"></button>
+        <button id="revealBtn" class="btn green">كشف النتيجة</button>
+        <button id="tieBtn" class="btn hidden">سؤال فاصل</button>
+      </div>
+      <div class="row">
+        <button id="resetBtn" class="btn gray">تصفير النقاط</button>
+        <button id="clearBtn" class="btn red">مسح كل شيء</button>
+      </div>
+      <div class="muted">تصفير النقاط يبقي اللاعبين والفرق. مسح كل شيء يمسح اللاعبين والنقاط.</div>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common.js"></script>
+<script>
+'use strict';
+var socket = io();
+var S = null;
+var COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#ec4899', '#f97316', '#14b8a6'];
+var teamColor = COLORS[0];
+var authed = false;
+var pendingRestore = false;
+var evalDone = false;
+var backup = null;
+var lastSaved = '';
+
+function cmd(o, cb) {
+  socket.emit('cmd', o, function (res) {
+    if (res && res.error) toast(res.error);
+    if (cb) cb(res);
+  });
+}
+function showLogin(err) {
+  authed = false;
+  $('loginBox').classList.remove('hidden');
+  $('panel').classList.add('hidden');
+  $('loginErr').textContent = err || '';
+}
+function showPanel() {
+  authed = true;
+  $('loginBox').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+}
+
+socket.on('connect', function () {
+  var t = localStorage.getItem('bz_host_token');
+  if (t) {
+    socket.emit('hostResume', t, function (res) {
+      if (res && res.ok) showPanel();
+      else { localStorage.removeItem('bz_host_token'); showLogin(''); }
+    });
+  } else showLogin('');
+});
+$('loginBtn').onclick = function () {
+  socket.emit('hostLogin', { code: $('codeIn').value, token: localStorage.getItem('bz_host_token') || '' }, function (res) {
+    if (res && res.ok) {
+      localStorage.setItem('bz_host_token', res.token);
+      $('codeIn').value = '';
+      showPanel();
+    } else showLogin((res && res.error) || 'تعذّر الدخول');
+  });
+};
+$('codeIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('loginBtn').click(); });
+$('exitBtn').onclick = function () {
+  cmd({ a: 'hostExit' }, function () {
+    localStorage.removeItem('bz_host_token');
+    showLogin('');
+  });
+};
+
+socket.on('state', function (st) {
+  S = st;
+  setOffset(st.now);
+  if (st.isHost && authed) render();
+});
+socket.on('evt', function (e) { if (authed) handleEvent(e, { silent: true }); });
+
+/* ---------- النسخة الاحتياطية ---------- */
+function snapshot() {
+  var ids = S.hostIds || {};
+  return {
+    savedAt: srvNow(),
+    mode: S.mode,
+    teams: S.teams,
+    players: S.players.map(function (p) { return { pid: p.pid, id: ids[p.pid], name: p.name, emoji: p.emoji, teamId: p.teamId }; }),
+    scores: S.scoresRaw || {}
+  };
+}
+function hasData(b) {
+  if (!b) return false;
+  return (b.players && b.players.length > 0) || Object.keys(b.scores || {}).some(function (k) { return b.scores[k] > 0; });
+}
+function backupStep() {
+  if (!evalDone) {
+    evalDone = true;
+    try { backup = JSON.parse(localStorage.getItem('bz_backup') || 'null'); } catch (e) { backup = null; }
+    if (backup && hasData(backup) && backup.savedAt < S.startedAt) pendingRestore = true;
+  }
+  var box = $('restoreBox');
+  box.classList.toggle('hidden', !pendingRestore);
+  if (pendingRestore) {
+    $('restoreInfo').textContent = 'فيه نسخة محفوظة على جهازك: ' + backup.players.length + ' لاعب. تبي ترجعها؟';
+    return;
+  }
+  var snap = snapshot();
+  var key = JSON.stringify({ m: snap.mode, t: snap.teams, p: snap.players, s: snap.scores });
+  if (key !== lastSaved && hasData(snap)) {
+    lastSaved = key;
+    try { localStorage.setItem('bz_backup', JSON.stringify(snap)); } catch (e) { /* ignore */ }
+  }
+}
+$('restoreBtn').onclick = function () {
+  cmd({ a: 'restore', snap: backup }, function (res) {
+    if (res && res.ok) { pendingRestore = false; toast('تم استرجاع النقاط'); render(); }
+  });
+};
+$('restoreSkip').onclick = function () { pendingRestore = false; render(); };
+
+/* ---------- أزرار ثابتة ---------- */
+$('openBtn').onclick = function () { cmd({ a: 'openBell' }); };
+$('closeBtn').onclick = function () { cmd({ a: 'closeBell' }); };
+$('rightBtn').onclick = function () { cmd({ a: 'ruling', r: 'right' }); };
+$('wrongBtn').onclick = function () { cmd({ a: 'ruling', r: 'wrong' }); };
+$('undoBtn').onclick = function () { cmd({ a: 'undo' }); };
+$('qShow').onclick = function () { cmd({ a: 'setQuestion', text: $('qIn').value }); };
+$('qClear').onclick = function () { $('qIn').value = ''; cmd({ a: 'setQuestion', text: '' }); };
+$('modeSolo').onclick = function () { cmd({ a: 'setMode', mode: 'solo' }); };
+$('modeTeams').onclick = function () { cmd({ a: 'setMode', mode: 'teams' }); };
+$('addTeam').onclick = function () {
+  var n = $('teamName').value.trim();
+  if (!n) { toast('اكتب اسم الفريق'); return; }
+  cmd({ a: 'addTeam', name: n, color: teamColor }, function (res) { if (res && res.ok) $('teamName').value = ''; });
+};
+$('entryBtn').onclick = function () { cmd({ a: 'setEntryLocked', on: !S.entryLocked }); };
+$('practiceBtn').onclick = function () { cmd({ a: 'setPractice', on: !S.practice }); };
+$('endBtn').onclick = function () { if (confirm('تنهي المسابقة وتعرض الفائز؟')) cmd({ a: 'end' }); };
+$('hideBtn').onclick = function () { cmd({ a: 'hide', on: !S.hidden }); };
+$('revealBtn').onclick = function () { cmd({ a: 'reveal' }); };
+$('tieBtn').onclick = function () { cmd({ a: 'tiebreak' }); };
+$('resetBtn').onclick = function () { if (confirm('تصفّر كل النقاط؟ اللاعبين والفرق يبقون.')) cmd({ a: 'resetPoints' }); };
+$('clearBtn').onclick = function () { if (confirm('تمسح كل اللاعبين والنقاط؟')) cmd({ a: 'clearAll' }); };
+
+(function buildSwatches() {
+  var box = $('swatches');
+  COLORS.forEach(function (c) {
+    var s = el('span', { class: 'swatch' + (c === teamColor ? ' sel' : ''), style: 'display:inline-block;background:' + c });
+    s.onclick = function () {
+      teamColor = c;
+      Array.prototype.forEach.call(box.children, function (x) { x.classList.remove('sel'); });
+      s.classList.add('sel');
+    };
+    box.appendChild(s);
+  });
+})();
+
+function pickButtons(box, vals, cur, fmt, action) {
+  clearEl(box);
+  vals.forEach(function (v) {
+    var b = el('button', { class: 'btn sm' + (v === cur ? ' sel' : '') }, fmt(v));
+    b.onclick = function () { var o = { a: action, v: v }; cmd(o); };
+    box.appendChild(b);
+  });
+}
+
+/* ---------- العرض ---------- */
+function statusText() {
+  var s = S;
+  if (s.ended) return 'المسابقة منتهية';
+  if (s.bell === 'closed') return 'الجرس مقفل';
+  if (s.bell === 'open') return 'الجرس مفتوح';
+  return 'ضغط أول: ' + (s.first ? (s.first.emoji ? s.first.emoji + ' ' : '') + s.first.name : '');
+}
+function render() {
+  backupStep();
+  var s = S;
+  var line = $('statusLine');
+  line.textContent = statusText() + (s.tiebreak ? ' (سؤال فاصل)' : '') + (s.hidden ? ' (النقاط مخفية)' : '');
+  $('practiceBanner').classList.toggle('hidden', !s.practice);
+  $('undoBtn').disabled = !s.canUndo;
+  pickButtons($('durBtns'), [3, 5, 10], s.duration, function (v) { return v + ' ث'; }, 'setDuration');
+  pickButtons($('valBtns'), [1, 2, 3], s.value, function (v) { return v + (v === 1 ? ' نقطة' : ' نقاط'); }, 'setValue');
+  $('modeSolo').classList.toggle('sel', s.mode === 'solo');
+  $('modeTeams').classList.toggle('sel', s.mode === 'teams');
+  $('teamsPart').classList.toggle('hidden', s.mode !== 'teams');
+  $('entryBtn').textContent = s.entryLocked ? '🔓 فتح الدخول' : '🔒 قفل الدخول';
+  $('practiceBtn').textContent = s.practice ? 'إيقاف وضع التجربة' : 'تشغيل وضع التجربة';
+  $('hideBtn').textContent = s.hidden ? 'إظهار النقاط' : 'إخفاء النقاط';
+  $('tieBtn').classList.toggle('hidden', !s.tieAvail);
+
+  var wh = $('winHost');
+  if (s.ended) { podium(wh, s.rowsReal); wh.classList.remove('hidden'); } else wh.classList.add('hidden');
+
+  /* اللاعبون */
+  var pb = $('playersBox');
+  clearEl(pb);
+  if (!s.players.length) pb.appendChild(el('div', { class: 'muted' }, 'ما دخل أحد بعد'));
+  s.players.forEach(function (p) {
+    var team = s.teams.filter(function (t) { return t.id === p.teamId; })[0];
+    var head = el('div', { class: 'head' },
+      el('span', { class: 'dot ' + (p.connected ? 'on' : 'off') }),
+      el('span', null, (p.emoji ? p.emoji + ' ' : '') + p.name),
+      team ? el('span', { class: 'muted' }, '(' + team.name + ')') : null,
+      p.manualLock ? el('span', { class: 'tag' }, 'قفل المقدّم') : null,
+      p.penalty ? el('span', { class: 'tag' }, 'ضغط بدري') : null,
+      p.wrongLock ? el('span', { class: 'tag' }, 'مقفل 10ث') : null);
+    var lockBtn = el('button', { class: 'btn sm ' + (p.manualLock || p.penalty ? 'green' : 'gray') }, (p.manualLock || p.penalty) ? 'فتح' : 'قفل');
+    lockBtn.onclick = function () { cmd({ a: 'lockPlayer', pid: p.pid, on: !(p.manualLock || p.penalty) }); };
+    var kick = el('button', { class: 'btn sm red' }, 'طرد');
+    kick.onclick = function () { if (confirm('تطرد ' + p.name + '؟')) cmd({ a: 'kick', pid: p.pid }); };
+    pb.appendChild(el('div', { class: 'prow' }, head, el('div', { class: 'row' }, lockBtn, kick)));
+  });
+
+  /* النقاط حسب الوحدة */
+  var ub = $('unitsBox');
+  clearEl(ub);
+  s.rowsReal.forEach(function (r) {
+    var plus = el('button', { class: 'btn sm green' }, '+');
+    plus.onclick = function () { cmd({ a: 'adjust', unit: r.unit, d: 1 }); };
+    var minus = el('button', { class: 'btn sm red' }, '−');
+    minus.onclick = function () { cmd({ a: 'adjust', unit: r.unit, d: -1 }); };
+    ub.appendChild(el('div', { class: 'prow', style: 'border-right:6px solid ' + r.color },
+      el('div', { class: 'head' },
+        el('span', { class: 'dot ' + (r.connected ? 'on' : 'off') }),
+        el('span', null, '#' + r.rank + '  ' + (r.emoji ? r.emoji + ' ' : '') + r.name),
+        el('span', { class: 'sc' }, r.score)),
+      r.members && r.members.length ? el('div', { class: 'muted' }, r.members.join('، ')) : null,
+      el('div', { class: 'row' }, plus, minus)));
+  });
+  if (!s.rowsReal.length) ub.appendChild(el('div', { class: 'muted' }, s.mode === 'teams' ? 'أضف فرقًا أولًا' : 'ما فيه لاعبين'));
+
+  /* الفرق */
+  var tl = $('teamsList');
+  clearEl(tl);
+  s.teams.forEach(function (t) {
+    var rm = el('button', { class: 'btn sm red' }, 'حذف');
+    rm.onclick = function () { if (confirm('تحذف فريق ' + t.name + '؟')) cmd({ a: 'removeTeam', id: t.id }); };
+    tl.appendChild(el('div', { class: 'prow', style: 'border-right:6px solid ' + t.color },
+      el('div', { class: 'head' }, el('span', null, t.name), el('span', { class: 'sc' }, rm))));
+  });
+}
+</script>
+</body>
+</html>

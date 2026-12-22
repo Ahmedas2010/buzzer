@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>لاعب - جرس المسابقة</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-status="closed">
+<div class="wrap">
+
+  <div id="joinBox" class="card hidden">
+    <h1>🔔 ادخل المسابقة</h1>
+    <p class="muted">اكتب اسمك واختر رمزك</p>
+    <input id="nameIn" type="text" maxlength="20" placeholder="اسمك" autocomplete="off">
+    <div id="emojis" class="emojis"></div>
+    <button id="joinBtn" class="btn big block">دخول</button>
+    <div id="joinErr" class="err"></div>
+  </div>
+
+  <div id="teamBox" class="card hidden">
+    <h1>اختر فريقك</h1>
+    <div id="teamList" class="teams"></div>
+    <div id="noTeams" class="muted hidden">انتظر المقدّم يجهّز الفرق...</div>
+  </div>
+
+  <div id="game" class="hidden">
+    <div class="top">
+      <div class="who" id="who"></div>
+      <div>
+        <button id="muteBtn" class="btn sm dark">🔊</button>
+        <button id="leaveBtn" class="btn sm dark">خروج</button>
+      </div>
+    </div>
+    <div id="practice" class="banner hidden">وضع التجربة: النقاط ما تنحسب</div>
+    <div id="question" class="qbox hidden"></div>
+    <div class="center"><span id="value" class="vchip hidden"></span></div>
+
+    <div class="bell-area">
+      <svg class="ring" viewBox="0 0 100 100">
+        <circle class="bg" cx="50" cy="50" r="46"></circle>
+        <circle class="fg" id="ringFg" cx="50" cy="50" r="46" stroke-dasharray="289" stroke-dashoffset="289"></circle>
+      </svg>
+      <button id="bell" class="bell" data-state="closed">🔔</button>
+    </div>
+    <div id="count" class="count"></div>
+    <div id="label" class="bell-label"></div>
+    <div id="sub" class="bell-sub"></div>
+
+    <div class="card" style="margin-top:14px">
+      <div class="section-title">النقاط</div>
+      <div id="board"></div>
+    </div>
+  </div>
+
+  <div id="winBox" class="card win hidden"></div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/common.js"></script>
+<script>
+'use strict';
+var EMOJIS = ['🦁', '🚀', '⚽', '🐯', '🦅', '🔥', '⭐', '🐺', '🦊', '🐼', '👑', '🎯'];
+var socket = io();
+var S = null;
+var joined = false;
+var chosenEmoji = localStorage.getItem('bz_emoji') || '';
+var muted = localStorage.getItem('bz_mute') === '1';
+var wakeLock = null;
+
+function myId() {
+  var id = localStorage.getItem('bz_id');
+  if (!id || !/^[a-zA-Z0-9]{8,64}$/.test(id)) {
+    var a = new Uint8Array(12);
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    id = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    localStorage.setItem('bz_id', id);
+  }
+  return id;
+}
+
+function buildEmojis() {
+  var box = $('emojis');
+  clearEl(box);
+  EMOJIS.forEach(function (e) {
+    var b = el('button', { type: 'button', class: e === chosenEmoji ? 'sel' : '' }, e);
+    b.onclick = function () {
+      chosenEmoji = (chosenEmoji === e) ? '' : e;
+      buildEmojis();
+    };
+    box.appendChild(b);
+  });
+}
+
+function showJoin(err) {
+  joined = false;
+  $('joinBox').classList.remove('hidden');
+  $('game').classList.add('hidden');
+  $('teamBox').classList.add('hidden');
+  $('winBox').classList.add('hidden');
+  $('joinErr').textContent = err || '';
+  $('nameIn').value = localStorage.getItem('bz_name') || '';
+  buildEmojis();
+}
+
+function doJoin(name, emoji, fromAuto) {
+  socket.emit('join', { id: myId(), name: name, emoji: emoji, teamId: localStorage.getItem('bz_team') || '' }, function (res) {
+    if (res && res.ok) {
+      joined = true;
+      localStorage.setItem('bz_name', name);
+      localStorage.setItem('bz_emoji', emoji || '');
+      $('joinBox').classList.add('hidden');
+      $('game').classList.remove('hidden');
+      requestWake();
+      if (S) render();
+    } else {
+      showJoin((res && res.error) || 'تعذّر الدخول');
+    }
+  });
+}
+
+$('joinBtn').onclick = function () {
+  audioUnlock();
+  var name = $('nameIn').value.trim();
+  if (!name) { $('joinErr').textContent = 'اكتب اسمك'; return; }
+  doJoin(name, chosenEmoji, false);
+};
+$('nameIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('joinBtn').click(); });
+
+socket.on('connect', function () {
+  var n = localStorage.getItem('bz_name');
+  if (n) doJoin(n, localStorage.getItem('bz_emoji') || '', true);
+  else showJoin('');
+});
+
+socket.on('kicked', function () {
+  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
+  showJoin('خرجت من المسابقة');
+});
+
+$('leaveBtn').onclick = function () {
+  if (!confirm('تبي تطلع من المسابقة؟')) return;
+  socket.emit('leave');
+  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
+  showJoin('');
+};
+
+$('muteBtn').onclick = function () {
+  muted = !muted;
+  localStorage.setItem('bz_mute', muted ? '1' : '0');
+  $('muteBtn').textContent = muted ? '🔇' : '🔊';
+  audioUnlock();
+};
+$('muteBtn').textContent = muted ? '🔇' : '🔊';
+
+$('bell').addEventListener('pointerdown', function (e) {
+  e.preventDefault();
+  audioUnlock();
+  if (joined) socket.emit('press');
+});
+
+socket.on('youFirst', function () {
+  if (!muted) ding();
+  vib([200, 80, 200]);
+});
+
+socket.on('evt', function (e) {
+  if (!joined) return;
+  handleEvent(e, {});
+});
+
+socket.on('state', function (st) {
+  S = st;
+  setOffset(st.now);
+  if (joined) render();
+});
+
+function requestWake() {
+  try {
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      navigator.wakeLock.request('screen').then(function (l) { wakeLock = l; }).catch(function () { /* ignore */ });
+    }
+  } catch (e) { /* ignore */ }
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible' && joined) requestWake();
+});
+
+function render() {
+  var me = S && S.me;
+  if (!me) return;
+  localStorage.setItem('bz_team', me.teamId || '');
+  $('who').textContent = (me.emoji ? me.emoji + ' ' : '') + me.name;
+
+  var needTeam = S.mode === 'teams' && !me.teamId;
+  $('teamBox').classList.toggle('hidden', !needTeam);
+  if (needTeam) {
+    var list = $('teamList');
+    clearEl(list);
+    S.teams.forEach(function (t) {
+      var b = el('button', { class: 'teambtn', style: 'background:' + t.color }, t.name);
+      b.onclick = function () { socket.emit('setTeam', t.id); };
+      list.appendChild(b);
+    });
+    $('noTeams').classList.toggle('hidden', S.teams.length > 0);
+  }
+
+  $('practice').classList.toggle('hidden', !S.practice);
+  var q = $('question');
+  q.textContent = S.question || '';
+  q.classList.toggle('hidden', !S.question);
+  var v = $('value');
+  v.textContent = 'قيمة السؤال: ' + S.value + (S.value === 1 ? ' نقطة' : ' نقاط');
+  v.classList.toggle('hidden', S.ended);
+
+  var win = $('winBox');
+  if (S.ended) {
+    podium(win, S.rows);
+    win.classList.remove('hidden');
+    $('game').classList.add('hidden');
+    document.body.dataset.status = 'closed';
+    return;
+  }
+  win.classList.add('hidden');
+  $('game').classList.remove('hidden');
+
+  document.body.dataset.status = me.status;
+  $('bell').dataset.state = me.status;
+  var label = '', sub = '';
+  if (me.status === 'ready') { label = 'اضغط!'; }
+  else if (me.status === 'closed') {
+    label = me.penalty ? 'ضغط بدري!' : 'انتظر المقدّم';
+    sub = me.penalty ? 'جرسك مقفل في السؤال القادم' : '';
+  } else if (me.status === 'first') { label = 'أنت الأول!'; sub = 'جاوب الحين'; }
+  else if (me.status === 'other') {
+    label = 'سبقك ' + (S.first ? (S.first.emoji ? S.first.emoji + ' ' : '') + S.first.name : '');
+  } else if (me.status === 'locked') {
+    if (me.reason === 'wrong') label = 'جرسك مقفل';
+    else if (me.reason === 'host') label = 'المقدّم قفل جرسك';
+    else if (me.reason === 'excluded') label = 'جاوبت قبل، انتظر';
+    else if (me.reason === 'tiebreak') label = 'سؤال فاصل للمتعادلين فقط';
+    else if (me.reason === 'noteam') label = 'اختر فريقك';
+  }
+  $('label').textContent = label;
+  $('sub').textContent = sub;
+  scoreboard($('board'), S.rows, { dots: false });
+}
+
+/* العدّاد */
+var CIRC = 289;
+function tick() {
+  var cnt = $('count');
+  var ring = $('ringFg');
+  if (S && joined && S.me && !S.ended) {
+    var now = srvNow();
+    var end = 0, total = 0;
+    if (S.bell === 'answering' && S.endsAt > now) { end = S.endsAt; total = S.duration * 1000; }
+    else if (S.me.lockEndsAt > now) { end = S.me.lockEndsAt; total = 10000; }
+    if (end) {
+      var left = end - now;
+      cnt.textContent = Math.ceil(left / 1000);
+      ring.style.strokeDashoffset = String(CIRC * (1 - Math.max(0, left / total)));
+    } else {
+      cnt.textContent = '';
+      ring.style.strokeDashoffset = String(CIRC);
+    }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

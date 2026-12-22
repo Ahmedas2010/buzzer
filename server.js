@@ -1,0 +1,572 @@
+'use strict';
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const { Server } = require('socket.io');
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { pingInterval: 8000, pingTimeout: 8000 });
+
+const HOST_CODE = String(process.env.HOST_CODE || '').trim();
+const HOST_GRACE_MS = 60 * 1000;
+const WRONG_LOCK_MS = 10 * 1000;
+const EARLY_GRACE_MS = 500;
+const AFTER_RIGHT_MS = 3000;
+const EMOJIS = ['🦁', '🚀', '⚽', '🐯', '🦅', '🔥', '⭐', '🐺', '🦊', '🐼', '👑', '🎯'];
+const startedAt = Date.now();
+
+const pages = {
+  '/': 'index.html',
+  '/player': 'player.html',
+  '/host': 'host.html',
+  '/display': 'display.html',
+  '/style.css': 'style.css',
+  '/common.js': 'common.js'
+};
+Object.keys(pages).forEach((route) => {
+  app.get(route, (req, res) => res.sendFile(path.join(__dirname, pages[route])));
+});
+app.get('/health', (req, res) => res.send('ok'));
+
+/* ---------------- الحالة ---------------- */
+function freshRound() {
+  return { current: null, excluded: [], endsAt: 0, finished: true, onlyUnits: null };
+}
+function freshState() {
+  return {
+    mode: 'solo',
+    teams: [],
+    players: {},
+    scores: {},
+    locks: {},
+    practice: false,
+    entryLocked: false,
+    hidden: false,
+    ended: false,
+    tiebreak: false,
+    bell: 'closed',
+    duration: 3,
+    value: 1,
+    question: '',
+    round: freshRound(),
+    lastClosedAt: 0,
+    lastRulingAt: 0,
+    lastRuling: null,
+    host: { token: null, socketId: null, lastSeen: 0 }
+  };
+}
+let S = freshState();
+let answerTimer = null;
+const meta = new Map();
+const attempts = new Map();
+
+const tok = () => crypto.randomBytes(16).toString('hex');
+function newPid(pref) {
+  const used = new Set(Object.values(S.players).map((p) => p.pid));
+  if (pref && /^[a-z0-9]{4,10}$/.test(String(pref)) && !used.has(String(pref))) return String(pref);
+  let x;
+  do { x = crypto.randomBytes(4).toString('hex'); } while (used.has(x));
+  return x;
+}
+const cleanName = (n) => String(n || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+const okEmoji = (e) => (EMOJIS.includes(e) ? e : '');
+const okColor = (c) => (/^#[0-9a-fA-F]{6}$/.test(String(c)) ? String(c) : '#e11d48');
+const teamById = (id) => S.teams.find((t) => t.id === id);
+const playerByPid = (pid) => Object.values(S.players).find((p) => p.pid === pid);
+function nameTaken(name, exceptId) {
+  const low = name.toLowerCase();
+  return Object.values(S.players).some((p) => p.id !== exceptId && p.name.toLowerCase() === low);
+}
+function unitOf(p) {
+  return S.mode === 'teams' && p.teamId && teamById(p.teamId) ? 't:' + p.teamId : 'p:' + p.pid;
+}
+function membersOf(u) {
+  return Object.values(S.players).filter((p) => unitOf(p) === u);
+}
+function unitInfo(u) {
+  if (u.startsWith('t:')) {
+    const t = teamById(u.slice(2));
+    return t ? { name: t.name, emoji: '', color: t.color } : { name: '؟', emoji: '', color: '#888888' };
+  }
+  const p = playerByPid(u.slice(2));
+  return p ? { name: p.name, emoji: p.emoji, color: '#f5b301' } : { name: '؟', emoji: '', color: '#888888' };
+}
+function blockReason(p) {
+  const u = unitOf(p);
+  if (S.mode === 'teams' && !(p.teamId && teamById(p.teamId))) return 'noteam';
+  if (p.manualLock) return 'host';
+  if ((S.locks[u] || 0) > Date.now()) return 'wrong';
+  if (S.round.excluded.includes(u)) return 'excluded';
+  if (S.round.onlyUnits && !S.round.onlyUnits.includes(u)) return 'tiebreak';
+  return null;
+}
+
+/* ---------------- العرض ---------------- */
+function rows(real) {
+  let list;
+  if (S.mode === 'teams') {
+    list = S.teams.map((t) => {
+      const u = 't:' + t.id;
+      const mem = membersOf(u);
+      return {
+        unit: u, name: t.name, emoji: '', color: t.color,
+        members: mem.map((m) => (m.emoji ? m.emoji + ' ' : '') + m.name),
+        connected: mem.some((m) => m.sockets.size > 0)
+      };
+    });
+  } else {
+    list = Object.values(S.players).map((p) => ({
+      unit: 'p:' + p.pid, name: p.name, emoji: p.emoji, color: '#f5b301',
+      members: [], connected: p.sockets.size > 0
+    }));
+  }
+  list.forEach((r) => { r.score = S.scores[r.unit] || 0; });
+  list.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  let rank = 0, prev = null;
+  list.forEach((r, i) => { if (r.score !== prev) { rank = i + 1; prev = r.score; } r.rank = rank; });
+  list.forEach((r) => { r.tied = list.filter((x) => x.rank === r.rank).length > 1; });
+  if (S.hidden && !real) {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    list.forEach((r) => { r.score = null; r.rank = null; r.tied = false; });
+  }
+  return list;
+}
+function pub() {
+  const now = Date.now();
+  const R = rows(false);
+  const real = rows(true);
+  const top = real[0];
+  const tieAvail = S.ended && !S.hidden && !!top && top.score > 0 &&
+    real.filter((r) => r.rank === 1).length > 1;
+  return {
+    now, startedAt,
+    mode: S.mode, teams: S.teams, practice: S.practice, entryLocked: S.entryLocked,
+    hidden: S.hidden, ended: S.ended, tiebreak: S.tiebreak,
+    bell: S.bell, duration: S.duration, value: S.value, question: S.question,
+    first: S.round.current ? Object.assign({ unit: S.round.current }, unitInfo(S.round.current)) : null,
+    endsAt: S.round.endsAt,
+    rows: R, tieAvail, canUndo: !!S.lastRuling,
+    players: Object.values(S.players).map((p) => ({
+      pid: p.pid, name: p.name, emoji: p.emoji, teamId: p.teamId,
+      connected: p.sockets.size > 0, manualLock: p.manualLock, penalty: p.penalty,
+      wrongLock: (S.locks[unitOf(p)] || 0) > now
+    })),
+    _real: real
+  };
+}
+function meInfo(p) {
+  const u = unitOf(p);
+  const now = Date.now();
+  let status, reason = null;
+  if (S.ended) status = 'ended';
+  else if (S.bell === 'closed') status = 'closed';
+  else if (S.bell === 'answering') status = S.round.current === u ? 'first' : 'other';
+  else { reason = blockReason(p); status = reason ? 'locked' : 'ready'; }
+  return {
+    pid: p.pid, name: p.name, emoji: p.emoji, teamId: p.teamId, status, reason,
+    penalty: p.penalty, lockEndsAt: (S.locks[u] || 0) > now ? S.locks[u] : 0
+  };
+}
+function sendAll() {
+  const base = pub();
+  const real = base._real;
+  delete base._real;
+  const ids = {};
+  Object.values(S.players).forEach((p) => { ids[p.pid] = p.id; });
+  io.sockets.sockets.forEach((s) => {
+    const m = meta.get(s.id);
+    if (m && m.role === 'player') {
+      const p = S.players[m.id];
+      s.emit('state', p ? Object.assign({}, base, { me: meInfo(p) }) : base);
+    } else if (m && m.role === 'host') {
+      s.emit('state', Object.assign({}, base, {
+        isHost: true, rowsReal: real, scoresRaw: S.scores, hostIds: ids
+      }));
+    } else {
+      s.emit('state', base);
+    }
+  });
+}
+const broadcast = sendAll;
+function evt(e) { io.emit('evt', e); }
+
+/* ---------------- منطق الجولة ---------------- */
+function openBell() {
+  if (S.ended) return;
+  if (S.bell !== 'closed') return;
+  if (S.round.finished) {
+    const only = S.tiebreak ? S.round.onlyUnits : null;
+    S.round = { current: null, excluded: [], endsAt: 0, finished: false, onlyUnits: only };
+  }
+  Object.values(S.players).forEach((p) => {
+    if (p.penalty) {
+      const u = unitOf(p);
+      if (!S.round.excluded.includes(u)) S.round.excluded.push(u);
+      p.penalty = false;
+    }
+  });
+  S.bell = 'open';
+  broadcast();
+}
+function closeBell() {
+  clearTimeout(answerTimer);
+  S.bell = 'closed';
+  S.lastClosedAt = Date.now();
+  S.round.endsAt = 0;
+  broadcast();
+}
+function handlePress(p, socket) {
+  const now = Date.now();
+  const u = unitOf(p);
+  if (S.ended) return;
+  if (S.bell === 'open') {
+    if (blockReason(p)) return;
+    S.bell = 'answering';
+    S.round.current = u;
+    S.round.endsAt = now + S.duration * 1000;
+    S.round.excluded.push(u);
+    if (!S.practice) S.entryLocked = true;
+    clearTimeout(answerTimer);
+    answerTimer = setTimeout(() => {
+      if (S.bell === 'answering') { S.bell = 'open'; broadcast(); }
+    }, S.duration * 1000);
+    const info = unitInfo(u);
+    socket.emit('youFirst');
+    evt({ type: 'press', name: info.name, emoji: info.emoji });
+    broadcast();
+  } else if (S.bell === 'closed') {
+    if (now - S.lastClosedAt < EARLY_GRACE_MS) return;
+    if (now - S.lastRulingAt < AFTER_RIGHT_MS) return;
+    if (p.penalty) return;
+    membersOf(u).forEach((m) => { m.penalty = true; });
+    p.penalty = true;
+    const info = unitInfo(u);
+    evt({ type: 'early', name: info.name, emoji: info.emoji });
+    broadcast();
+  }
+}
+function ruling(type) {
+  const u = S.round.current;
+  if (!u || S.ended) return;
+  const now = Date.now();
+  clearTimeout(answerTimer);
+  const info = unitInfo(u);
+  if (type === 'right') {
+    const counted = !S.practice;
+    if (counted) S.scores[u] = (S.scores[u] || 0) + S.value;
+    S.lastRuling = { type, unit: u, value: S.value, counted, wasTiebreak: S.tiebreak };
+    S.bell = 'closed';
+    S.round.finished = true;
+    S.round.endsAt = 0;
+    S.lastRulingAt = now;
+    S.lastClosedAt = now;
+    if (S.tiebreak) { S.tiebreak = false; S.round.onlyUnits = null; S.ended = true; }
+    evt({ type: 'ruling', result: 'right', name: info.name, emoji: info.emoji, value: counted ? S.value : 0 });
+  } else {
+    S.locks[u] = now + WRONG_LOCK_MS;
+    S.round.excluded = S.round.excluded.filter((x) => x !== u);
+    S.round.current = null;
+    S.round.endsAt = 0;
+    if (S.bell === 'answering') S.bell = 'open';
+    S.lastRuling = { type, unit: u };
+    setTimeout(broadcast, WRONG_LOCK_MS + 150);
+    evt({ type: 'ruling', result: 'wrong', name: info.name, emoji: info.emoji });
+  }
+  broadcast();
+}
+function undo() {
+  const r = S.lastRuling;
+  if (!r) return;
+  if (r.type === 'right') {
+    if (r.counted) S.scores[r.unit] = Math.max(0, (S.scores[r.unit] || 0) - r.value);
+    if (r.wasTiebreak) { S.tiebreak = true; S.ended = false; }
+    S.bell = 'open';
+    S.round.finished = false;
+    S.round.current = r.unit;
+    if (!S.round.excluded.includes(r.unit)) S.round.excluded.push(r.unit);
+  } else {
+    S.locks[r.unit] = 0;
+    S.round.current = r.unit;
+    if (!S.round.excluded.includes(r.unit)) S.round.excluded.push(r.unit);
+  }
+  S.lastRuling = null;
+  evt({ type: 'undo' });
+  broadcast();
+}
+function resetPoints() {
+  clearTimeout(answerTimer);
+  S.scores = {};
+  S.locks = {};
+  S.ended = false;
+  S.hidden = false;
+  S.tiebreak = false;
+  S.bell = 'closed';
+  S.round = freshRound();
+  S.lastRuling = null;
+  Object.values(S.players).forEach((p) => { p.penalty = false; p.manualLock = false; });
+  broadcast();
+}
+function kickPlayer(p) {
+  p.sockets.forEach((sid) => {
+    const s = io.sockets.sockets.get(sid);
+    if (s) { s.emit('kicked'); meta.delete(sid); }
+  });
+  delete S.scores['p:' + p.pid];
+  delete S.locks['p:' + p.pid];
+  delete S.players[p.id];
+}
+
+/* ---------------- الاتصال ---------------- */
+function getIp(socket) {
+  const xf = socket.handshake.headers['x-forwarded-for'];
+  return xf ? String(xf).split(',')[0].trim() : socket.handshake.address;
+}
+function isHost(socket) {
+  const m = meta.get(socket.id);
+  return !!(m && m.role === 'host' && S.host.socketId === socket.id);
+}
+function seatFree(token) {
+  const h = S.host;
+  if (!h.token) return true;
+  if (token && token === h.token) return true;
+  const connected = h.socketId && io.sockets.sockets.has(h.socketId);
+  return !connected && Date.now() - h.lastSeen > HOST_GRACE_MS;
+}
+function takeSeat(socket, keepToken) {
+  const h = S.host;
+  if (!(keepToken && h.token === keepToken)) h.token = tok();
+  h.socketId = socket.id;
+  h.lastSeen = Date.now();
+  meta.set(socket.id, { role: 'host' });
+}
+
+io.on('connection', (socket) => {
+  socket.emit('state', Object.assign(pub(), { _real: undefined }));
+
+  socket.on('watch', () => { meta.set(socket.id, { role: 'display' }); sendAll(); });
+
+  socket.on('join', (d, cb) => {
+    cb = typeof cb === 'function' ? cb : () => {};
+    d = d || {};
+    const id = String(d.id || '').slice(0, 64);
+    if (!/^[a-zA-Z0-9]{8,64}$/.test(id)) return cb({ error: 'خطأ في الدخول، حدّث الصفحة' });
+    let p = S.players[id];
+    if (!p) {
+      const name = cleanName(d.name);
+      if (S.entryLocked) return cb({ error: 'الدخول مقفل حاليًا، اطلب من المقدّم يفتحه' });
+      if (!name) return cb({ error: 'اكتب اسمك' });
+      if (nameTaken(name, id)) return cb({ error: 'الاسم محجوز، اختر اسم ثاني' });
+      p = S.players[id] = {
+        id, pid: newPid(), name, emoji: okEmoji(d.emoji), teamId: null,
+        sockets: new Set(), manualLock: false, penalty: false
+      };
+    }
+    if (d.teamId && teamById(String(d.teamId))) p.teamId = String(d.teamId);
+    p.sockets.add(socket.id);
+    meta.set(socket.id, { role: 'player', id });
+    cb({ ok: true });
+    sendAll();
+  });
+
+  socket.on('setTeam', (teamId) => {
+    const m = meta.get(socket.id);
+    if (!m || m.role !== 'player') return;
+    const p = S.players[m.id];
+    if (p && teamById(String(teamId))) { p.teamId = String(teamId); sendAll(); }
+  });
+
+  socket.on('press', () => {
+    const m = meta.get(socket.id);
+    if (!m || m.role !== 'player') return;
+    const p = S.players[m.id];
+    if (p) handlePress(p, socket);
+  });
+
+  socket.on('leave', () => {
+    const m = meta.get(socket.id);
+    if (!m || m.role !== 'player') return;
+    const p = S.players[m.id];
+    if (p) { kickPlayer(p); sendAll(); }
+  });
+
+  socket.on('hostLogin', (d, cb) => {
+    cb = typeof cb === 'function' ? cb : () => {};
+    d = d || {};
+    if (!HOST_CODE) return cb({ error: 'رمز المقدّم غير مضبوط في إعدادات Render' });
+    const ip = getIp(socket);
+    const a = attempts.get(ip) || { n: 0, until: 0 };
+    if (a.until > Date.now()) return cb({ error: 'محاولات كثيرة، انتظر دقيقة ثم جرّب' });
+    if (String(d.code || '').trim() !== HOST_CODE) {
+      a.n += 1;
+      if (a.n >= 5) { a.n = 0; a.until = Date.now() + 60000; }
+      attempts.set(ip, a);
+      return cb({ error: 'الرمز غير صحيح' });
+    }
+    attempts.delete(ip);
+    if (!seatFree(String(d.token || ''))) return cb({ error: 'فيه مقدّم موجود حاليًا' });
+    takeSeat(socket, String(d.token || ''));
+    cb({ ok: true, token: S.host.token });
+    sendAll();
+  });
+
+  socket.on('hostResume', (token, cb) => {
+    cb = typeof cb === 'function' ? cb : () => {};
+    if (!token || String(token) !== S.host.token) return cb({ error: 'login' });
+    takeSeat(socket, String(token));
+    cb({ ok: true, token: S.host.token });
+    sendAll();
+  });
+
+  socket.on('cmd', (c, cb) => {
+    cb = typeof cb === 'function' ? cb : () => {};
+    if (!isHost(socket) || !c) return cb({ error: 'not host' });
+    const a = c.a;
+    switch (a) {
+      case 'hostExit':
+        S.host = { token: null, socketId: null, lastSeen: 0 };
+        meta.set(socket.id, { role: 'display' });
+        break;
+      case 'setMode':
+        if (c.mode === 'solo' || c.mode === 'teams') S.mode = c.mode;
+        break;
+      case 'addTeam': {
+        const name = cleanName(c.name);
+        if (!name || S.teams.length >= 12) return cb({ error: 'اسم الفريق مطلوب' });
+        if (S.teams.some((t) => t.name.toLowerCase() === name.toLowerCase())) return cb({ error: 'الاسم مكرر' });
+        S.teams.push({ id: crypto.randomBytes(4).toString('hex'), name, color: okColor(c.color) });
+        break;
+      }
+      case 'removeTeam':
+        S.teams = S.teams.filter((t) => t.id !== c.id);
+        Object.values(S.players).forEach((p) => { if (p.teamId === c.id) p.teamId = null; });
+        delete S.scores['t:' + c.id];
+        break;
+      case 'setPractice': S.practice = !!c.on; break;
+      case 'setEntryLocked': S.entryLocked = !!c.on; break;
+      case 'setDuration': if ([3, 5, 10].includes(Number(c.v))) S.duration = Number(c.v); break;
+      case 'setValue': if ([1, 2, 3].includes(Number(c.v))) S.value = Number(c.v); break;
+      case 'setQuestion': S.question = String(c.text || '').slice(0, 300); break;
+      case 'openBell': openBell(); return cb({ ok: true });
+      case 'closeBell': closeBell(); return cb({ ok: true });
+      case 'ruling': if (c.r === 'right' || c.r === 'wrong') ruling(c.r); return cb({ ok: true });
+      case 'undo': undo(); return cb({ ok: true });
+      case 'lockPlayer': {
+        const p = playerByPid(String(c.pid));
+        if (p) {
+          const lock = !!c.on;
+          p.manualLock = lock;
+          if (!lock) {
+            p.penalty = false;
+            const u = unitOf(p);
+            S.locks[u] = 0;
+            S.round.excluded = S.round.excluded.filter((x) => x !== u);
+          }
+        }
+        break;
+      }
+      case 'kick': {
+        const p = playerByPid(String(c.pid));
+        if (p) kickPlayer(p);
+        break;
+      }
+      case 'adjust': {
+        const u = String(c.unit || '');
+        const d = Number(c.d);
+        if ((u.startsWith('p:') || u.startsWith('t:')) && (d === 1 || d === -1)) {
+          S.scores[u] = Math.max(0, (S.scores[u] || 0) + d);
+        }
+        break;
+      }
+      case 'end':
+        clearTimeout(answerTimer);
+        S.ended = true; S.bell = 'closed'; S.tiebreak = false; S.hidden = false;
+        break;
+      case 'hide': S.hidden = !!c.on; break;
+      case 'reveal':
+        S.hidden = false; S.ended = true; S.bell = 'closed';
+        clearTimeout(answerTimer);
+        evt({ type: 'reveal' });
+        break;
+      case 'tiebreak': {
+        const real = rows(true);
+        if (!(S.ended && real[0] && real[0].score > 0)) break;
+        const tied = real.filter((r) => r.rank === 1).map((r) => r.unit);
+        if (tied.length < 2) break;
+        S.ended = false; S.tiebreak = true; S.bell = 'closed';
+        S.round = { current: null, excluded: [], endsAt: 0, finished: true, onlyUnits: tied };
+        break;
+      }
+      case 'resetPoints': resetPoints(); return cb({ ok: true });
+      case 'clearAll': {
+        Object.values(S.players).slice().forEach(kickPlayer);
+        const keep = { host: S.host, mode: S.mode };
+        clearTimeout(answerTimer);
+        S = freshState();
+        S.host = keep.host;
+        S.mode = keep.mode;
+        break;
+      }
+      case 'restore': {
+        const snap = c.snap;
+        if (!snap || typeof snap !== 'object') break;
+        if (snap.mode === 'teams' || snap.mode === 'solo') S.mode = snap.mode;
+        if (Array.isArray(snap.teams)) {
+          S.teams = snap.teams.slice(0, 12).map((t) => ({
+            id: String(t.id || '').slice(0, 20), name: cleanName(t.name), color: okColor(t.color)
+          })).filter((t) => t.id && t.name);
+        }
+        const map = {};
+        (Array.isArray(snap.players) ? snap.players : []).slice(0, 300).forEach((sp) => {
+          const id = String(sp.id || '').slice(0, 64);
+          if (!/^[a-zA-Z0-9]{8,64}$/.test(id)) return;
+          let p = S.players[id];
+          if (!p) {
+            const name = cleanName(sp.name);
+            if (!name || nameTaken(name, id)) return;
+            p = S.players[id] = {
+              id, pid: newPid(sp.pid), name, emoji: okEmoji(sp.emoji), teamId: null,
+              sockets: new Set(), manualLock: false, penalty: false
+            };
+          }
+          if (sp.teamId && teamById(String(sp.teamId))) p.teamId = String(sp.teamId);
+          map[String(sp.pid)] = p.pid;
+        });
+        const sc = {};
+        Object.keys(snap.scores || {}).forEach((k) => {
+          const n = Number(snap.scores[k]);
+          if (!isFinite(n) || n < 0) return;
+          if (k.startsWith('p:')) { const np = map[k.slice(2)]; if (np) sc['p:' + np] = n; }
+          else if (k.startsWith('t:') && teamById(k.slice(2))) sc[k] = n;
+        });
+        S.scores = sc;
+        break;
+      }
+      default:
+        return cb({ error: 'unknown' });
+    }
+    cb({ ok: true });
+    sendAll();
+  });
+
+  socket.on('disconnect', () => {
+    const m = meta.get(socket.id);
+    meta.delete(socket.id);
+    if (m && m.role === 'player') {
+      const p = S.players[m.id];
+      if (p) p.sockets.delete(socket.id);
+    }
+    if (S.host.socketId === socket.id) {
+      S.host.socketId = null;
+      S.host.lastSeen = Date.now();
+    }
+    sendAll();
+  });
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+  console.log('Buzzer server on port ' + PORT);
+  if (!HOST_CODE) console.log('تنبيه: HOST_CODE غير مضبوط، لن يستطيع أحد الدخول كمقدّم');
+});
