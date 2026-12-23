@@ -146,7 +146,7 @@ function handleEvent(e, opts) {
       if (!opts.silent) vib([300, 100, 300]);
     }
   } else if (e.type === 'early') {
-    toast('ضغط بدري! ' + (e.emoji ? e.emoji + ' ' : '') + e.name);
+    if (opts.host) toast('⚠ ' + (e.emoji ? e.emoji + ' ' : '') + e.name + ' ضغط بدري (الجرس مقفل)');
   } else if (e.type === 'undo') {
     toast('تم التراجع عن آخر حكم');
   } else if (e.type === 'reveal') {

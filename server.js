@@ -14,6 +14,8 @@ const HOST_GRACE_MS = 60 * 1000;
 const WRONG_LOCK_MS = 10 * 1000;
 const EARLY_GRACE_MS = 500;
 const AFTER_RIGHT_MS = 3000;
+const REOPEN_AFTER_RIGHT_MS = 4000;
+const EARLY_NOTE_MS = 3000;
 const EMOJIS = ['🦁', '🚀', '⚽', '🐯', '🦅', '🔥', '⭐', '🐺', '🦊', '🐼', '👑', '🎯'];
 const startedAt = Date.now();
 
@@ -247,12 +249,10 @@ function handlePress(p, socket) {
   } else if (S.bell === 'closed') {
     if (now - S.lastClosedAt < EARLY_GRACE_MS) return;
     if (now - S.lastRulingAt < AFTER_RIGHT_MS) return;
-    if (p.penalty) return;
-    membersOf(u).forEach((m) => { m.penalty = true; });
-    p.penalty = true;
+    if (now - (p.lastEarlyAt || 0) < EARLY_NOTE_MS) return;
+    p.lastEarlyAt = now;
     const info = unitInfo(u);
     evt({ type: 'early', name: info.name, emoji: info.emoji });
-    broadcast();
   }
 }
 function ruling(type) {
@@ -272,6 +272,10 @@ function ruling(type) {
     S.lastRulingAt = now;
     S.lastClosedAt = now;
     if (S.tiebreak) { S.tiebreak = false; S.round.onlyUnits = null; S.ended = true; }
+    const stamp = now;
+    setTimeout(() => {
+      if (S.lastRulingAt === stamp && S.bell === 'closed' && S.round.finished && !S.ended && !S.tiebreak) openBell();
+    }, REOPEN_AFTER_RIGHT_MS);
     evt({ type: 'ruling', result: 'right', name: info.name, emoji: info.emoji, value: counted ? S.value : 0 });
   } else {
     S.locks[u] = now + WRONG_LOCK_MS;

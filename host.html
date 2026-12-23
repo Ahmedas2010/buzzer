@@ -176,7 +176,7 @@ socket.on('state', function (st) {
   setOffset(st.now);
   if (st.isHost && authed) render();
 });
-socket.on('evt', function (e) { if (authed) handleEvent(e, { silent: true }); });
+socket.on('evt', function (e) { if (authed) handleEvent(e, { silent: true, host: true }); });
 
 /* ---------- النسخة الاحتياطية ---------- */
 function snapshot() {
