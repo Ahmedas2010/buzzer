@@ -35,7 +35,7 @@ app.get('/health', (req, res) => res.send('ok'));
 
 /* ---------------- الحالة ---------------- */
 function freshRound() {
-  return { current: null, excluded: [], endsAt: 0, finished: true, onlyUnits: null };
+  return { current: null, excluded: [], endsAt: 0, finished: false, onlyUnits: null };
 }
 function freshState() {
   return {
@@ -50,6 +50,7 @@ function freshState() {
     ended: false,
     tiebreak: false,
     bell: 'open',
+    verdict: null,
     duration: 3,
     value: 1,
     question: '',
@@ -150,6 +151,7 @@ function pub() {
     bell: S.bell, duration: S.duration, value: S.value, question: S.question,
     first: S.round.current ? Object.assign({ unit: S.round.current }, unitInfo(S.round.current)) : null,
     endsAt: S.round.endsAt,
+    verdict: S.verdict && (S.verdict.type === 'right' || S.verdict.until > now) ? { type: S.verdict.type, name: S.verdict.name, emoji: S.verdict.emoji } : null,
     rows: R, tieAvail, canUndo: !!S.lastRuling,
     players: Object.values(S.players).map((p) => ({
       pid: p.pid, name: p.name, emoji: p.emoji, teamId: p.teamId,
@@ -169,6 +171,8 @@ function meInfo(p) {
   else { reason = blockReason(p); status = reason ? 'locked' : 'ready'; }
   return {
     pid: p.pid, name: p.name, emoji: p.emoji, teamId: p.teamId, status, reason,
+    pending: !!S.round.current && S.round.current === u && !S.round.finished && !S.ended,
+    verdict: S.verdict && S.verdict.unit === u && (S.verdict.type === 'right' || S.verdict.until > now) ? S.verdict.type : null,
     penalty: p.penalty, lockEndsAt: (S.locks[u] || 0) > now ? S.locks[u] : 0
   };
 }
@@ -211,6 +215,7 @@ function openBell() {
     }
   });
   S.bell = 'open';
+  S.verdict = null;
   broadcast();
 }
 function closeBell() {
@@ -260,6 +265,7 @@ function ruling(type) {
     const counted = !S.practice;
     if (counted) S.scores[u] = (S.scores[u] || 0) + S.value;
     S.lastRuling = { type, unit: u, value: S.value, counted, wasTiebreak: S.tiebreak };
+    S.verdict = { type: 'right', unit: u, name: info.name, emoji: info.emoji };
     S.bell = 'closed';
     S.round.finished = true;
     S.round.endsAt = 0;
@@ -274,6 +280,7 @@ function ruling(type) {
     S.round.endsAt = 0;
     if (S.bell === 'answering') S.bell = 'open';
     S.lastRuling = { type, unit: u };
+    S.verdict = { type: 'wrong', unit: u, name: info.name, emoji: info.emoji, until: now + WRONG_LOCK_MS };
     setTimeout(broadcast, WRONG_LOCK_MS + 150);
     evt({ type: 'ruling', result: 'wrong', name: info.name, emoji: info.emoji });
   }
@@ -295,6 +302,7 @@ function undo() {
     if (!S.round.excluded.includes(r.unit)) S.round.excluded.push(r.unit);
   }
   S.lastRuling = null;
+  S.verdict = null;
   evt({ type: 'undo' });
   broadcast();
 }
@@ -308,6 +316,7 @@ function resetPoints() {
   S.bell = 'open';
   S.round = freshRound();
   S.lastRuling = null;
+  S.verdict = null;
   Object.values(S.players).forEach((p) => { p.penalty = false; p.manualLock = false; });
   broadcast();
 }

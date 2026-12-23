@@ -18,8 +18,9 @@ body {
   overflow-x: hidden;
 }
 body[data-status='first'] { background: linear-gradient(160deg, #064e3b, #16a34a) fixed; }
+body[data-status='right'] { background: linear-gradient(160deg, #064e3b, #16a34a) fixed; }
+body[data-status='wrong'] { background: linear-gradient(160deg, #7f1d1d, #dc2626) fixed; }
 body[data-status='other'] { background: linear-gradient(160deg, #7c2d12, #ea580c) fixed; }
-body[data-status='locked'], body[data-status='closed'] { background: linear-gradient(160deg, #1f2937, #4b5563) fixed; }
 h1 { margin: 0 0 8px; font-size: 28px; }
 .wrap { max-width: 560px; margin: 0 auto; padding: 16px; }
 .wide { max-width: 980px; }

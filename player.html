@@ -226,8 +226,12 @@ function render() {
   win.classList.add('hidden');
   $('game').classList.remove('hidden');
 
-  document.body.dataset.status = me.status;
-  $('bell').dataset.state = me.status;
+  var vis = me.status;
+  if (me.verdict === 'right') vis = 'right';
+  else if (me.verdict === 'wrong') vis = 'wrong';
+  else if (me.pending) vis = 'first';
+  document.body.dataset.status = vis;
+  $('bell').dataset.state = (vis === 'right') ? 'first' : (vis === 'wrong' ? 'locked' : vis);
   var label = '', sub = '';
   if (me.status === 'ready') { label = 'اضغط!'; }
   else if (me.status === 'closed') {
@@ -243,6 +247,9 @@ function render() {
     else if (me.reason === 'tiebreak') label = 'سؤال فاصل للمتعادلين فقط';
     else if (me.reason === 'noteam') label = 'اختر فريقك';
   }
+  if (vis === 'right') { label = 'إجابة صحيحة! ✓'; sub = 'أحسنت'; }
+  else if (vis === 'wrong') { label = 'إجابة خاطئة ✗'; sub = 'جرسك مقفل شوي'; }
+  else if (me.pending && me.status !== 'first') { label = 'أنت الأول!'; sub = 'بانتظار حكم المقدّم'; }
   $('label').textContent = label;
   $('sub').textContent = sub;
   scoreboard($('board'), S.rows, { dots: false });
