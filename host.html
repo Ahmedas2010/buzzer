@@ -56,12 +56,12 @@
       <button id="undoBtn" class="btn gray">↩ تراجع عن آخر حكم</button>
     </div>
 
-    <div class="card">
-      <div class="section-title">السؤال (اختياري)</div>
+    <details class="card">
+      <summary class="section-title" style="cursor:pointer;min-height:44px">السؤال (اختياري) - اضغط للفتح</summary>
       <textarea id="qIn" maxlength="300" placeholder="اكتب نص السؤال ليظهر على الشاشات، أو اتركه فاضي"></textarea>
       <button id="qShow" class="btn blue">عرض</button>
       <button id="qClear" class="btn gray">تخطي / مسح</button>
-    </div>
+    </details>
 
     <div class="card">
       <div class="section-title">اللاعبون</div>
@@ -176,7 +176,10 @@ socket.on('state', function (st) {
   setOffset(st.now);
   if (st.isHost && authed) render();
 });
-socket.on('evt', function (e) { if (authed) handleEvent(e, { silent: true, host: true }); });
+socket.on('evt', function (e) {
+  if (authed) handleEvent(e, { silent: true, host: true });
+  if (e.type === 'ruling' && e.result === 'right') $('qIn').value = '';
+});
 
 /* ---------- النسخة الاحتياطية ---------- */
 function snapshot() {

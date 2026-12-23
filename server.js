@@ -266,6 +266,7 @@ function ruling(type) {
     if (counted) S.scores[u] = (S.scores[u] || 0) + S.value;
     S.lastRuling = { type, unit: u, value: S.value, counted, wasTiebreak: S.tiebreak };
     S.verdict = { type: 'right', unit: u, name: info.name, emoji: info.emoji };
+    S.question = '';
     S.bell = 'closed';
     S.round.finished = true;
     S.round.endsAt = 0;
