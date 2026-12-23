@@ -6,13 +6,14 @@
 <title>لاعب - الجرس</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#2a0b4d">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&amp;display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body data-status="closed">
 <div class="wrap">
 
   <div id="joinBox" class="card hidden">
-    <h1>🔔 ادخل المسابقة</h1>
+    <h1>ادخل المسابقة</h1>
     <p class="muted">اكتب اسمك واختر رمزك</p>
     <input id="nameIn" type="text" maxlength="20" placeholder="اسمك" autocomplete="off">
     <div id="emojis" class="emojis"></div>
@@ -30,7 +31,7 @@
     <div class="top">
       <div class="who" id="who"></div>
       <div>
-        <button id="muteBtn" class="btn sm dark">🔊</button>
+        <button id="muteBtn" class="btn sm dark">صوت</button>
         <button id="leaveBtn" class="btn sm dark">خروج</button>
       </div>
     </div>
@@ -43,7 +44,7 @@
         <circle class="bg" cx="50" cy="50" r="46"></circle>
         <circle class="fg" id="ringFg" cx="50" cy="50" r="46" stroke-dasharray="289" stroke-dashoffset="289"></circle>
       </svg>
-      <button id="bell" class="bell" data-state="closed">🔔</button>
+      <button id="bell" class="bell" data-state="closed" aria-label="الجرس"><svg viewBox="0 0 24 24" width="58%" height="58%" aria-hidden="true" fill="#7c2d12"><path d="M12 3a1 1 0 0 1 1 1v.6A6 6 0 0 1 18 10.5v3.2l1.6 2.6a1 1 0 0 1-.86 1.5H5.26a1 1 0 0 1-.86-1.5L6 13.7v-3.2A6 6 0 0 1 11 4.6V4a1 1 0 0 1 1-1Z"/><path d="M9.5 19h5a2.5 2.5 0 0 1-5 0Z"/></svg></button>
     </div>
     <div id="count" class="count"></div>
     <div id="label" class="bell-label"></div>
@@ -150,10 +151,10 @@ $('leaveBtn').onclick = function () {
 $('muteBtn').onclick = function () {
   muted = !muted;
   localStorage.setItem('bz_mute', muted ? '1' : '0');
-  $('muteBtn').textContent = muted ? '🔇' : '🔊';
+  $('muteBtn').textContent = muted ? 'صامت' : 'صوت';
   audioUnlock();
 };
-$('muteBtn').textContent = muted ? '🔇' : '🔊';
+$('muteBtn').textContent = muted ? 'صامت' : 'صوت';
 
 $('bell').addEventListener('pointerdown', function (e) {
   e.preventDefault();

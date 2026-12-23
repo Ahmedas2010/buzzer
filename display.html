@@ -6,12 +6,13 @@
 <title>شاشة العرض - الجرس</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#2a0b4d">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&amp;display=swap">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body data-status="closed">
 <div class="display">
   <div class="head">
-    <div>🔔 الجرس</div>
+    <div>الجرس</div>
     <div><span id="valueChip" class="vchip hidden"></span></div>
   </div>
   <div id="practice" class="banner hidden">وضع التجربة</div>
@@ -19,6 +20,7 @@
 
   <div id="main" class="grid">
     <div class="card first-box">
+      <div id="dispBell" class="bellc big"><svg viewBox="0 0 24 24" width="130" height="130" aria-hidden="true" fill="#7c2d12"><path d="M12 3a1 1 0 0 1 1 1v.6A6 6 0 0 1 18 10.5v3.2l1.6 2.6a1 1 0 0 1-.86 1.5H5.26a1 1 0 0 1-.86-1.5L6 13.7v-3.2A6 6 0 0 1 11 4.6V4a1 1 0 0 1 1-1Z"/><path d="M9.5 19h5a2.5 2.5 0 0 1-5 0Z"/></svg></div>
       <div id="stateText" class="state-text"></div>
       <div id="firstName" class="first-name"></div>
       <div id="firstCount" class="first-count"></div>
@@ -74,13 +76,14 @@ function render() {
     fn.textContent = (s.first.emoji ? s.first.emoji + ' ' : '') + s.first.name;
   } else if (s.bell === 'open') {
     document.body.dataset.status = 'closed';
-    st.textContent = '🔔 اضغطوا الجرس!';
+    st.textContent = 'اضغطوا الجرس!';
     fn.textContent = '';
   } else {
     document.body.dataset.status = 'closed';
     st.textContent = s.tiebreak ? 'سؤال فاصل... انتظروا المقدّم' : '⏳ انتظروا المقدّم';
     fn.textContent = '';
   }
+  $('dispBell').classList.toggle('hidden', !!fn.textContent);
   scoreboard($('board'), s.rows, { dots: true, big: true });
 }
 
