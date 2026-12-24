@@ -252,3 +252,15 @@ input, textarea, select { font-size: 16px; }
   .shake { animation: none; }
   .confetti { display: none; }
 }
+
+/* ===== تكيّف مع كل الشاشات (الطول والعرض) ===== */
+.bell-area { width: min(78vw, 330px, 40vh); width: min(78vw, 330px, 40dvh); }
+.bell-label { font-size: clamp(28px, 7vw, 40px); min-height: 0; }
+.home-top { margin-top: clamp(16px, 7dvh, 56px); }
+.bellc { width: min(200px, 30dvh, 56vw); height: min(200px, 30dvh, 56vw); }
+.bellc svg { width: 60%; height: 60%; }
+.hbtn { height: clamp(52px, 8dvh, 64px); }
+@media (max-width: 380px) { .wrap { padding: 12px; } .srow { font-size: 16px; } .home-title { font-size: 36px; } }
+@media (min-width: 900px) and (orientation: landscape) { .wrap:not(.host):not(.home) { max-width: 640px; } }
+/* شاشة عرض على جوال أو شاشة صغيرة: عمود واحد */
+@media (max-width: 800px) { .display .grid { grid-template-columns: 1fr; } }
