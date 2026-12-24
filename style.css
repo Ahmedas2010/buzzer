@@ -241,3 +241,14 @@ input, textarea, select { font-size: 16px; }
 #board.dense2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 #board.dense2 .srow { margin: 0; padding: 2px 8px; font-size: 15px; }
 .srow.big { }
+
+/* منع قفز الجرس: نحجز مكان شارة القيمة، والسؤال وشريط التجربة تحت الجرس */
+.vrow { min-height: 40px; display: flex; align-items: center; justify-content: center; }
+.btn, .chip, .hbtn { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
+.bell { transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .bell, .bell[data-state='ready'], .bell[data-state='first'] { animation: none; }
+  .flash-big { animation: none; }
+  .shake { animation: none; }
+  .confetti { display: none; }
+}
