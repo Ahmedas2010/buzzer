@@ -138,14 +138,14 @@ socket.on('connect', function () {
 
 socket.on('kicked', function () {
   ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
-  showJoin('خرجت من المسابقة');
+  location.href = '/';
 });
 
 $('leaveBtn').onclick = function () {
   if (!confirm('تبي تطلع من المسابقة؟')) return;
   socket.emit('leave');
   ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
-  showJoin('');
+  location.href = '/';
 };
 
 $('muteBtn').onclick = function () {

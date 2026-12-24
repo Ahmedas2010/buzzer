@@ -162,7 +162,7 @@ $('codeIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') $(
 $('exitBtn').onclick = function () {
   cmd({ a: 'hostExit' }, function () {
     localStorage.removeItem('bz_host_token');
-    showLogin('');
+    location.href = '/';
   });
 };
 
