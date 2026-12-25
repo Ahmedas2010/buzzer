@@ -34,6 +34,12 @@ Object.keys(pages).forEach((route) => {
   app.get(route, (req, res) => res.sendFile(path.join(__dirname, pages[route])));
 });
 app.get('/health', (req, res) => res.send('ok'));
+app.get('/fonts/:name', (req, res) => {
+  if (!/^[a-z0-9-]+\.woff2$/.test(req.params.name)) return res.sendStatus(404);
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.sendFile(path.join(__dirname, 'fonts', req.params.name), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
+});
+app.get('/api/theme', (req, res) => res.json({ theme: THEME.v }));
 
 /* ---------------- الحالة ---------------- */
 function freshRound() {
@@ -139,6 +145,8 @@ function rows(real) {
   }
   return list;
 }
+const THEMES = ['tv', 'cartoon', 'graphic'];
+const THEME = { v: 'tv' };
 function pub() {
   const now = Date.now();
   const R = rows(false);
@@ -148,6 +156,7 @@ function pub() {
     real.filter((r) => r.rank === 1).length > 1;
   return {
     now, startedAt,
+    theme: THEME.v,
     mode: S.mode, teams: S.teams, practice: S.practice, entryLocked: S.entryLocked,
     hidden: S.hidden, ended: S.ended, tiebreak: S.tiebreak,
     bell: S.bell, duration: S.duration, value: S.value, question: S.question,
@@ -460,6 +469,7 @@ io.on('connection', (socket) => {
         Object.values(S.players).forEach((p) => { if (p.teamId === c.id) p.teamId = null; });
         delete S.scores['t:' + c.id];
         break;
+      case 'setTheme': if (THEMES.includes(c.v)) THEME.v = c.v; break;
       case 'setPractice': S.practice = !!c.on; break;
       case 'setEntryLocked': S.entryLocked = !!c.on; break;
       case 'setDuration': if ([3, 5, 10].includes(Number(c.v))) S.duration = Number(c.v); break;

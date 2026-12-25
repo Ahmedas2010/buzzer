@@ -6,7 +6,7 @@
 <title>مقدّم - الجرس</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#2a0b4d">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;900&amp;display=swap">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("bz_theme")||"tv"}catch(e){}</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -81,6 +81,15 @@
           <button id="addTeam" class="btn sm blue">إضافة فريق</button>
         </div>
         <div id="teamsList" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">شكل الموقع</div>
+      <div id="themeBtns" class="chips">
+        <button class="chip" data-theme="tv">تلفزيون</button>
+        <button class="chip" data-theme="cartoon">كرتوني</button>
+        <button class="chip" data-theme="graphic">جرافيك</button>
       </div>
     </div>
 
@@ -168,6 +177,7 @@ $('exitBtn').onclick = function () {
 
 socket.on('state', function (st) {
   S = st;
+  applyTheme(st.theme);
   setOffset(st.now);
   if (st.isHost && authed) render();
 });
@@ -235,6 +245,9 @@ $('addTeam').onclick = function () {
   cmd({ a: 'addTeam', name: n, color: teamColor }, function (res) { if (res && res.ok) $('teamName').value = ''; });
 };
 $('entryBtn').onclick = function () { cmd({ a: 'setEntryLocked', on: !S.entryLocked }); };
+Array.prototype.forEach.call(document.querySelectorAll('#themeBtns .chip'), function (b) {
+  b.onclick = function () { cmd({ a: 'setTheme', v: b.dataset.theme }); };
+});
 $('practiceBtn').onclick = function () { cmd({ a: 'setPractice', on: !S.practice }); };
 $('endBtn').onclick = function () { if (confirm('تنهي المسابقة وتعرض الفائز؟')) cmd({ a: 'end' }); };
 $('hideBtn').onclick = function () { cmd({ a: 'hide', on: !S.hidden }); };
@@ -286,6 +299,9 @@ function render() {
   $('modeTeams').classList.toggle('sel', s.mode === 'teams');
   $('teamsPart').classList.toggle('hidden', s.mode !== 'teams');
   setIconText($('entryBtn'), s.entryLocked ? 'unlock' : 'lock', s.entryLocked ? 'فتح الدخول' : 'قفل الدخول');
+  Array.prototype.forEach.call(document.querySelectorAll('#themeBtns .chip'), function (b) {
+    b.classList.toggle('sel', b.dataset.theme === (s.theme || 'tv'));
+  });
   $('practiceBtn').textContent = s.practice ? 'إيقاف وضع التجربة' : 'تشغيل وضع التجربة';
   $('hideBtn').textContent = s.hidden ? 'إظهار النقاط' : 'إخفاء النقاط';
   $('tieBtn').classList.toggle('hidden', !s.tieAvail);
@@ -322,8 +338,9 @@ function render() {
     plus.onclick = function () { cmd({ a: 'adjust', unit: r.unit, d: 1 }); };
     var minus = el('button', { class: 'btn sm dark' }, '−');
     minus.onclick = function () { cmd({ a: 'adjust', unit: r.unit, d: -1 }); };
-    ub.appendChild(el('div', { class: 'prow', style: 'border-right:6px solid ' + r.color },
+    ub.appendChild(el('div', { class: 'prow' },
       el('div', { class: 'line' },
+        s.mode === 'teams' ? el('span', { class: 'scolor', style: 'background:' + r.color }) : null,
         el('span', { class: 'dot ' + (r.connected ? 'on' : 'off') }),
         el('span', { class: 'nm' }, (r.emoji ? r.emoji + ' ' : '') + r.name),
         minus, el('span', { class: 'sc' }, r.score), plus),
@@ -337,8 +354,8 @@ function render() {
   s.teams.forEach(function (t) {
     var rm = el('button', { class: 'btn sm red' }, 'حذف');
     rm.onclick = function () { if (confirm('تحذف فريق ' + t.name + '؟')) cmd({ a: 'removeTeam', id: t.id }); };
-    tl.appendChild(el('div', { class: 'prow', style: 'border-right:6px solid ' + t.color },
-      el('div', { class: 'head' }, el('span', null, t.name), el('span', { class: 'sc' }, rm))));
+    tl.appendChild(el('div', { class: 'prow' },
+      el('div', { class: 'head' }, el('span', { class: 'scolor', style: 'background:' + t.color }), el('span', { class: 'nm' }, t.name), el('span', { class: 'sc' }, rm))));
   });
 }
 </script>

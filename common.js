@@ -51,6 +51,13 @@ function setIconText(node, name, text) {
   node.appendChild(document.createTextNode(text));
 }
 
+/* الثيم: يختاره المقدّم ويصل لكل الأجهزة */
+function applyTheme(t) {
+  t = t || 'tv';
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
+  try { localStorage.setItem('bz_theme', t); } catch (e) { /* ignore */ }
+}
+
 /* ساعة السيرفر */
 var _off = 0;
 function setOffset(serverNow) { _off = serverNow - Date.now(); }
