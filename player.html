@@ -248,10 +248,11 @@ function render() {
     else if (me.reason === 'tiebreak') label = 'سؤال فاصل للمتعادلين فقط';
     else if (me.reason === 'noteam') label = 'اختر فريقك';
   }
-  if (vis === 'right') { label = 'إجابة صحيحة! ✓'; sub = 'أحسنت'; }
-  else if (vis === 'wrong') { label = 'إجابة خاطئة ✗'; sub = 'جرسك مقفل شوي'; }
+  var lic = null;
+  if (vis === 'right') { label = 'إجابة صحيحة'; lic = 'check'; sub = 'أحسنت'; }
+  else if (vis === 'wrong') { label = 'إجابة خاطئة'; lic = 'x'; sub = 'جرسك مقفل شوي'; }
   else if (me.pending && me.status !== 'first') { label = 'أنت الأول!'; sub = 'بانتظار حكم المقدّم'; }
-  $('label').textContent = label;
+  setIconText($('label'), lic, label);
   $('sub').textContent = sub;
   scoreboard($('board'), S.rows, { dots: false });
 }

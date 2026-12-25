@@ -46,13 +46,13 @@
     <div id="valBtns" class="chips"></div>
 
     <div class="judge">
-      <button id="rightBtn" class="btn green">✓ صح</button>
-      <button id="wrongBtn" class="btn red">✗ غلط</button>
+      <button id="rightBtn" class="btn green">صح</button>
+      <button id="wrongBtn" class="btn red">غلط</button>
       <button id="undoBtn" class="btn gray">تراجع</button>
     </div>
 
     <details class="card">
-      <summary class="section-title" style="cursor:pointer;min-height:44px">السؤال (اختياري) - اضغط للفتح</summary>
+      <summary class="section-title" style="cursor:pointer;min-height:44px">السؤال (اختياري)</summary>
       <textarea id="qIn" maxlength="300" placeholder="اكتب نص السؤال ليظهر على الشاشات، أو اتركه فاضي"></textarea>
       <button id="qShow" class="btn blue">عرض</button>
       <button id="qClear" class="btn gray">تخطي / مسح</button>
@@ -220,6 +220,8 @@ $('restoreSkip').onclick = function () { pendingRestore = false; render(); };
 /* ---------- أزرار ثابتة ---------- */
 $('openBtn').onclick = function () { cmd({ a: 'openBell' }); };
 $('closeBtn').onclick = function () { cmd({ a: 'closeBell' }); };
+$('rightBtn').insertBefore(icon('check'), $('rightBtn').firstChild);
+$('wrongBtn').insertBefore(icon('x'), $('wrongBtn').firstChild);
 $('rightBtn').onclick = function () { cmd({ a: 'ruling', r: 'right' }); };
 $('wrongBtn').onclick = function () { cmd({ a: 'ruling', r: 'wrong' }); };
 $('undoBtn').onclick = function () { cmd({ a: 'undo' }); };
@@ -283,7 +285,7 @@ function render() {
   $('modeSolo').classList.toggle('sel', s.mode === 'solo');
   $('modeTeams').classList.toggle('sel', s.mode === 'teams');
   $('teamsPart').classList.toggle('hidden', s.mode !== 'teams');
-  $('entryBtn').textContent = s.entryLocked ? '🔓 فتح الدخول' : '🔒 قفل الدخول';
+  setIconText($('entryBtn'), s.entryLocked ? 'unlock' : 'lock', s.entryLocked ? 'فتح الدخول' : 'قفل الدخول');
   $('practiceBtn').textContent = s.practice ? 'إيقاف وضع التجربة' : 'تشغيل وضع التجربة';
   $('hideBtn').textContent = s.hidden ? 'إظهار النقاط' : 'إخفاء النقاط';
   $('tieBtn').classList.toggle('hidden', !s.tieAvail);

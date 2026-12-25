@@ -68,7 +68,7 @@ function render() {
   var st = $('stateText'), fn = $('firstName');
   if (s.verdict && s.bell !== 'answering') {
     document.body.dataset.status = s.verdict.type;
-    st.textContent = s.verdict.type === 'right' ? '✓ إجابة صحيحة' : '✗ إجابة خاطئة';
+    setIconText(st, s.verdict.type === 'right' ? 'check' : 'x', s.verdict.type === 'right' ? 'إجابة صحيحة' : 'إجابة خاطئة');
     fn.textContent = (s.verdict.emoji ? s.verdict.emoji + ' ' : '') + s.verdict.name;
   } else if (s.bell === 'answering' && s.first) {
     document.body.dataset.status = 'first';

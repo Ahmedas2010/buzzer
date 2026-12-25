@@ -24,6 +24,33 @@ function el(tag, props) {
 }
 function clearEl(e) { while (e.firstChild) e.removeChild(e.firstChild); }
 
+/* أيقونات خطية موحّدة (بدل الرموز والإيموجي) */
+var ICONS = {
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  x: 'M6 6l12 12M18 6L6 18',
+  lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z',
+  unlock: 'M7 11V8a5 5 0 0 1 9.6-2M6 11h12v9H6z',
+  trophy: 'M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H4.5a3 3 0 0 0 3.5 4M16 6h3.5a3 3 0 0 1-3.5 4M12 13v4M8.5 20h7M10 17h4',
+  alert: 'M12 4l9 16H3L12 4zM12 10v4M12 17.2v.1'
+};
+function icon(name) {
+  var ns = 'http://www.w3.org/2000/svg';
+  var svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('aria-hidden', 'true');
+  var path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.appendChild(path);
+  return svg;
+}
+/* نص مع أيقونة قبله */
+function setIconText(node, name, text) {
+  clearEl(node);
+  if (name) node.appendChild(icon(name));
+  node.appendChild(document.createTextNode(text));
+}
+
 /* ساعة السيرفر */
 var _off = 0;
 function setOffset(serverNow) { _off = serverNow - Date.now(); }
@@ -86,12 +113,12 @@ function shake() {
   setTimeout(function () { document.body.classList.remove('shake'); }, 700);
 }
 function flash(kind, big, small) {
-  var f = el('div', { class: 'flash ' + kind }, el('div', { class: 'flash-big' }, big), el('div', { class: 'flash-small' }, small || ''));
+  var f = el('div', { class: 'flash ' + kind }, el('div', { class: 'flash-big' }, ICONS[big] ? icon(big) : big), el('div', { class: 'flash-small' }, small || ''));
   document.body.appendChild(f);
   setTimeout(function () { if (f.parentNode) f.parentNode.removeChild(f); }, 2100);
 }
-function toast(msg) {
-  var t = el('div', { class: 'toast' }, msg);
+function toast(msg, ic) {
+  var t = el('div', { class: 'toast' }, ic ? icon(ic) : null, msg);
   document.body.appendChild(t);
   setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 3200);
 }
@@ -102,7 +129,8 @@ function scoreboard(box, rows, opts) {
   clearEl(box);
   if (!rows.length) { box.appendChild(el('div', { class: 'muted' }, 'ما فيه لاعبين بعد')); return; }
   rows.forEach(function (r) {
-    var rowEl = el('div', { class: 'srow' + (opts.big ? ' big' : ''), style: 'border-right-color:' + r.color });
+    var rowEl = el('div', { class: 'srow' + (opts.big ? ' big' : ''), });
+    if (r.members && r.members.length) rowEl.appendChild(el('span', { class: 'scolor', style: 'background:' + r.color }));
     if (opts.dots) rowEl.appendChild(el('span', { class: 'dot ' + (r.connected ? 'on' : 'off') }));
     rowEl.appendChild(el('span', { class: 'srank' }, r.rank ? r.rank : '•'));
     rowEl.appendChild(el('span', { class: 'sname' },
@@ -119,12 +147,12 @@ function podium(box, rows, big) {
   var top = rows.filter(function (r) { return r.rank && r.rank <= 3; });
   var winners = top.filter(function (r) { return r.rank === 1; });
   var title = winners.length > 1 ? 'تعادل على المركز الأول' : 'الفائز';
-  box.appendChild(el('div', { class: 'win-title' }, '🏆 ' + title));
+  box.appendChild(el('div', { class: 'win-title' }, icon('trophy'), title));
   box.appendChild(el('div', { class: 'win-name' }, winners.map(function (w) { return (w.emoji ? w.emoji + ' ' : '') + w.name; }).join(' + ')));
   var list = el('div', { class: 'podium' });
   top.forEach(function (r) {
     list.appendChild(el('div', { class: 'pod p' + r.rank, style: 'border-color:' + r.color },
-      el('div', { class: 'pod-rank' }, r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : '🥉'),
+      el('div', { class: 'pod-rank r' + r.rank }, String(r.rank)),
       el('div', { class: 'pod-name' }, (r.emoji ? r.emoji + ' ' : '') + r.name),
       el('div', { class: 'pod-score' }, r.score + ' نقطة'),
       r.tied ? el('div', { class: 'pod-tie' }, 'تعادل') : null));
@@ -137,20 +165,20 @@ function handleEvent(e, opts) {
   opts = opts || {};
   if (e.type === 'ruling') {
     if (e.result === 'right') {
-      flash('right', '✓', (e.emoji ? e.emoji + ' ' : '') + e.name + (e.value ? '  +' + e.value : ''));
+      flash('right', 'check', (e.emoji ? e.emoji + ' ' : '') + e.name + (e.value ? '  +' + e.value : ''));
       confetti(70);
       if (!opts.silent) vib(100);
     } else {
-      flash('wrong', '✗', (e.emoji ? e.emoji + ' ' : '') + e.name);
+      flash('wrong', 'x', (e.emoji ? e.emoji + ' ' : '') + e.name);
       shake();
       if (!opts.silent) vib([300, 100, 300]);
     }
   } else if (e.type === 'early') {
-    if (opts.host) toast('⚠ ' + (e.emoji ? e.emoji + ' ' : '') + e.name + ' ضغط بدري (الجرس مقفل)');
+    if (opts.host) toast((e.emoji ? e.emoji + ' ' : '') + e.name + ' ضغط بدري (الجرس مقفل)', 'alert');
   } else if (e.type === 'undo') {
     toast('تم التراجع عن آخر حكم');
   } else if (e.type === 'reveal') {
-    flash('reveal', '🏆', 'النتيجة النهائية');
+    flash('reveal', 'trophy', 'النتيجة النهائية');
     confetti(110);
     if (!opts.silent) vib([100, 60, 100, 60, 200]);
   } else if (e.type === 'press') {
