@@ -6,7 +6,6 @@
 <title>الجرس</title>
 <link rel="manifest" href="/manifest.json">
 <meta name="theme-color" content="#2a0b4d">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem("bz_theme")||"tv"}catch(e){}</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -21,6 +20,6 @@
     <a class="hbtn" href="/display">شاشة العرض</a>
   </div>
 </div>
-<script>fetch('/api/theme').then(function(r){return r.json()}).then(function(j){document.documentElement.dataset.theme=j.theme;try{localStorage.setItem('bz_theme',j.theme)}catch(e){}}).catch(function(){});</script>
+<script>fetch('/api/theme').then(function(r){return r.json()}).then(function(j){document.documentElement.dataset.theme=j.theme}).catch(function(){});</script>
 </body>
 </html>

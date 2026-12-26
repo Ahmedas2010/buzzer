@@ -451,6 +451,7 @@ io.on('connection', (socket) => {
     const a = c.a;
     switch (a) {
       case 'hostExit':
+        THEME.v = 'tv';
         S.host = { token: null, socketId: null, lastSeen: 0 };
         meta.set(socket.id, { role: 'display' });
         break;
@@ -587,6 +588,9 @@ io.on('connection', (socket) => {
     if (S.host.socketId === socket.id) {
       S.host.socketId = null;
       S.host.lastSeen = Date.now();
+      setTimeout(() => {
+        if (!S.host.socketId && Date.now() - S.host.lastSeen >= HOST_GRACE_MS) { THEME.v = 'tv'; sendAll(); }
+      }, HOST_GRACE_MS + 500);
     }
     sendAll();
   });

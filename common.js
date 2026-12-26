@@ -55,7 +55,6 @@ function setIconText(node, name, text) {
 function applyTheme(t) {
   t = t || 'tv';
   if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
-  try { localStorage.setItem('bz_theme', t); } catch (e) { /* ignore */ }
 }
 
 /* ساعة السيرفر */
