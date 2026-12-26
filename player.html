@@ -11,6 +11,15 @@
 <body data-status="closed">
 <div class="wrap">
 
+  <div id="codeBox" class="card hidden" style="max-width:420px;margin:40px auto">
+    <h1>رمز الغرفة</h1>
+    <p class="muted">اكتب الرمز اللي يعطيك إياه المقدّم</p>
+    <input id="codeIn" class="code-input" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="4" placeholder="KX7P" dir="ltr">
+    <button id="codeBtn" class="btn big block" style="margin-top:12px">دخول</button>
+    <div id="codeErr" class="err"></div>
+    <a href="/" class="muted" style="display:block;text-align:center;margin-top:12px">رجوع</a>
+  </div>
+
   <div id="joinBox" class="card hidden">
     <h1>ادخل المسابقة</h1>
     <p class="muted">اكتب اسمك واختر رمزك</p>
@@ -64,8 +73,38 @@
 'use strict';
 var EMOJIS = ['🦁', '🚀', '⚽', '🐯', '🦅', '🔥', '⭐', '🐺', '🦊', '🐼', '👑', '🎯'];
 var ROOM = getRoomParam();
-if (!ROOM) location.replace('/');
-var socket = io({ query: { room: ROOM } });
+var socket = io({ autoConnect: !!ROOM, query: { room: ROOM } });
+function goRoom(path, code) {
+  fetch('/api/room?r=' + code).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.exists) { $('codeErr').textContent = 'ما فيه غرفة بهذا الرمز'; return; }
+    location.href = path + '?r=' + code;
+  }).catch(function () { location.href = path + '?r=' + code; });
+}
+function initCodeStep(path, remembered) {
+  $('codeBox').classList.remove('hidden');
+  var ci = $('codeIn');
+  if (remembered) ci.value = normCodeC(remembered);
+  ci.addEventListener('input', function () {
+    var v = normCodeC(ci.value);
+    if (ci.value !== v) ci.value = v;
+    $('codeErr').textContent = '';
+  });
+  function submit() {
+    var c = normCodeC(ci.value);
+    if (c.length !== 4) { $('codeErr').textContent = 'اكتب رمز الغرفة (4 خانات)'; ci.focus(); return; }
+    goRoom(path, c);
+  }
+  $('codeBtn').onclick = submit;
+  ci.addEventListener('keydown', function (e) { if (e.key === 'Enter') submit(); });
+}
+if (!ROOM) {
+  var lastRoom = localStorage.getItem('bz_room');
+  if (lastRoom && localStorage.getItem('bz_name') && normCodeC(lastRoom).length === 4) {
+    fetch('/api/room?r=' + normCodeC(lastRoom)).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.exists) location.replace('/player?r=' + normCodeC(lastRoom)); else initCodeStep('/player', '');
+    }).catch(function () { initCodeStep('/player', lastRoom); });
+  } else initCodeStep('/player', lastRoom);
+}
 var S = null;
 var joined = false;
 var retryTimer = null;
