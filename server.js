@@ -188,7 +188,7 @@ function rows(real) {
   }
   return list;
 }
-const THEMES = ["tv", "cartoon", "graphic", "majlis", "neon", "pixel", "space", "paper", "desert", "manga", "ocean", "minimal", "pastel", "stadium"];
+const THEMES = ["tv", "cartoon", "graphic", "majlis", "neon", "pixel", "space", "paper", "desert", "manga", "ocean", "minimal", "pastel", "stadium", "gold", "forest", "ice", "sunset", "coffee", "dark"];
 function pub() {
   const now = Date.now();
   const shown = rows(false);
@@ -470,8 +470,17 @@ io.on('connection', (socket) => {
     const id = String(d.id || '').slice(0, 64);
     if (!/^[a-zA-Z0-9]{8,64}$/.test(id)) return cb({ error: 'خطأ في الدخول، حدّث الصفحة' });
     let p = S.players[id];
+    const wantName = cleanName(d.name);
+    /* لاعب رجع بنفس الاسم (مسح بيانات المتصفح مثلًا) والاسم صاحبه غير متصل: يرجع لمكانه */
+    const old = !p && wantName ? Object.values(S.players).find((x) => x.sockets.size === 0 && x.name.toLowerCase() === wantName.toLowerCase()) : null;
+    if (old) {
+      delete S.players[old.id];
+      old.id = id;
+      S.players[id] = old;
+      p = old;
+    }
     if (!p) {
-      const name = cleanName(d.name);
+      const name = wantName;
       if (S.entryLocked) return cb({ error: 'الدخول مقفل حاليًا، اطلب من المقدّم يفتحه' });
       if (Object.keys(S.players).length >= MAX_PLAYERS) return cb({ error: 'الغرفة ممتلئة' });
       if (!name) return cb({ error: 'اكتب اسمك' });

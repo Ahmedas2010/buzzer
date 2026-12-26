@@ -300,7 +300,7 @@ $('addTeam').onclick = function () {
   cmd({ a: 'addTeam', name: n, color: teamColor }, function (res) { if (res && res.ok) $('teamName').value = ''; });
 };
 $('entryBtn').onclick = function () { cmd({ a: 'setEntryLocked', on: !S.entryLocked }); };
-var THEME_LABELS = {"tv": "تلفزيون", "cartoon": "كرتوني", "graphic": "جرافيك", "majlis": "مجلس", "neon": "نيون", "pixel": "بكسل", "space": "فضاء", "paper": "ورقي", "desert": "صحراء", "manga": "مانغا", "ocean": "بحر", "minimal": "بسيط", "pastel": "باستيل", "stadium": "ملعب"};
+var THEME_LABELS = {"tv": "تلفزيون", "cartoon": "كرتوني", "graphic": "جرافيك", "majlis": "مجلس", "neon": "نيون", "pixel": "بكسل", "space": "فضاء", "paper": "ورقي", "desert": "صحراء", "manga": "مانغا", "ocean": "بحر", "minimal": "بسيط", "pastel": "باستيل", "stadium": "ملعب", "gold": "ذهبي", "forest": "غابة", "ice": "جليد", "sunset": "غروب", "coffee": "قهوة", "dark": "داكن"};
 Object.keys(THEME_LABELS).forEach(function (k) {
   var b = el('button', { class: 'chip', 'data-theme': k }, THEME_LABELS[k]);
   $('themeBtns').appendChild(b);
