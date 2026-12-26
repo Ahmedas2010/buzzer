@@ -24,9 +24,19 @@
       <div id="firstName" class="first-name"></div>
       <div id="firstCount" class="first-count"></div>
     </div>
-    <div class="card">
-      <div class="section-title">النقاط</div>
-      <div id="board"></div>
+    <div class="rightcol">
+      <div id="joinCard" class="card joincard hidden">
+        <div id="dispQr" class="qrbox"></div>
+        <div>
+          <div class="jl">ادخل برمز الغرفة أو امسح الباركود</div>
+          <div id="dispCode" class="rcode"></div>
+          <div id="dispUrl" class="jurl"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">النقاط</div>
+        <div id="board"></div>
+      </div>
     </div>
   </div>
 
@@ -35,17 +45,41 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common.js"></script>
+<script src="/qr.js"></script>
 <script>
 'use strict';
-var socket = io();
+var ROOM = getRoomParam();
+if (!ROOM) location.replace('/');
+var socket = io({ query: { room: ROOM } });
 var S = null;
+var retryTimer = null;
+var lastQr = '';
 
 socket.on('connect', function () { socket.emit('watch'); });
+socket.on('noRoom', function () {
+  $('stateText').textContent = 'الغرفة غير موجودة... نحاول نرجع';
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () { socket.disconnect(); socket.connect(); }, 4000);
+});
+socket.on('roomClosed', function () { location.href = '/'; });
+socket.on('roomCode', function (code) {
+  ROOM = code;
+  setRoomQuery(socket, code);
+  try { history.replaceState(null, '', '/display?r=' + code); } catch (e) { /* ignore */ }
+});
 socket.on('state', function (st) { S = st; applyTheme(st.theme); setOffset(st.now); render(); });
 socket.on('evt', function (e) { handleEvent(e, { silent: true }); });
 
 function render() {
   var s = S;
+  var jc = $('joinCard');
+  var showJoin = !s.entryLocked && !s.ended;
+  jc.classList.toggle('hidden', !showJoin);
+  if (showJoin) {
+    $('dispCode').textContent = s.code;
+    $('dispUrl').textContent = location.host + '/player';
+    if (lastQr !== s.code) { lastQr = s.code; drawQR($('dispQr'), joinUrl(s.code)); }
+  }
   $('practice').classList.toggle('hidden', !s.practice);
   var q = $('qtext');
   q.textContent = s.question || '';
@@ -79,7 +113,7 @@ function render() {
     fn.textContent = '';
   } else {
     document.body.dataset.status = 'closed';
-    st.textContent = s.tiebreak ? 'سؤال فاصل... انتظروا المقدّم' : '⏳ انتظروا المقدّم';
+    st.textContent = s.tiebreak ? 'سؤال فاصل... انتظروا المقدّم' : 'انتظروا المقدّم';
     fn.textContent = '';
   }
   $('dispBell').classList.toggle('hidden', !!fn.textContent);

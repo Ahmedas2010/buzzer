@@ -191,3 +191,47 @@ function handleEvent(e, opts) {
     if (!opts.silent) vib(150);
   }
 }
+
+/* ---------- الغرف ---------- */
+function normCodeC(x) {
+  return String(x || '').toUpperCase()
+    .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+    .replace(/[^A-Z0-9]/g, '').slice(0, 4);
+}
+function getRoomParam() {
+  var m = /[?&]r=([^&]*)/.exec(location.search);
+  var v = '';
+  try { v = m ? decodeURIComponent(m[1]) : ''; } catch (e) { v = ''; }
+  return normCodeC(v);
+}
+function joinUrl(code) { return location.origin + '/player?r=' + code; }
+function setRoomQuery(sock, code) { if (sock && sock.io) sock.io.opts.query = { room: code }; }
+function errText(e) {
+  if (e === 'noroom') return 'الغرفة غير موجودة، تأكد من الرمز';
+  return e;
+}
+function drawQR(box, text) {
+  clearEl(box);
+  if (typeof qrcode === 'undefined') return;
+  try {
+    var q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  } catch (e) { /* ignore */ }
+}
+function copyText(t, done) {
+  function ok() { if (done) done(true); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(ok, function () { if (done) done(false); });
+    return;
+  }
+  var ta = el('textarea', { style: 'position:fixed;opacity:0' });
+  ta.value = t;
+  document.body.appendChild(ta);
+  ta.select();
+  var r = false;
+  try { r = document.execCommand('copy'); } catch (e) { r = false; }
+  document.body.removeChild(ta);
+  if (done) done(r);
+}

@@ -1001,3 +1001,32 @@ html[data-theme='stadium'] .bell-sub { color: #d7f5dd; }
 html[data-theme='paper'] .btn, html[data-theme='paper'] .chip, html[data-theme='paper'] .hbtn, html[data-theme='paper'] .vchip, html[data-theme='paper'] .section-title { font-family: 'Mada', sans-serif; font-weight: 700; }
 html[data-theme='manga'] .btn, html[data-theme='manga'] .chip, html[data-theme='manga'] .hbtn, html[data-theme='manga'] .vchip, html[data-theme='manga'] .section-title { font-family: 'Tajawal', sans-serif; font-weight: 900; }
 html[data-theme='manga'] .field-label { background: #fff; padding: 0 8px; display: inline-block; }
+
+/* ---------- الغرف ---------- */
+.home-join { margin-top: 28px; text-align: center; }
+.home-join .field-label { display: block; margin-bottom: 6px; }
+.code-input { text-align: center; font-size: 34px; font-weight: 900; letter-spacing: 0.3em; text-transform: uppercase; height: 68px; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; padding-inline-start: 0.3em; }
+.rcode { direction: ltr; unicode-bidi: isolate; font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-weight: 900; letter-spacing: 0.2em; line-height: 1.2; }
+.qrbox { background: #fff; padding: 10px; border-radius: 14px; flex: none; width: 150px; line-height: 0; }
+.qrbox svg { display: block; width: 100%; height: auto; }
+.roomcard { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.roomcard .info { flex: 1; min-width: 150px; }
+.roomcard .rcode { font-size: 44px; }
+.roomcard .row { margin-top: 10px; }
+.display .rightcol { display: flex; flex-direction: column; gap: 24px; min-height: 0; }
+.display .rightcol > .card { margin-bottom: 0; }
+.display .joincard { display: flex; align-items: center; gap: 22px; }
+.display .joincard .qrbox { width: clamp(110px, 13vw, 190px); }
+.display .joincard .rcode { font-size: clamp(32px, 5vw, 68px); }
+.display .joincard .jl { font-size: clamp(16px, 1.8vw, 26px); font-weight: 700; color: var(--muted); }
+.display .joincard .jurl { direction: ltr; unicode-bidi: isolate; font-size: clamp(14px, 1.5vw, 22px); font-weight: 700; overflow-wrap: anywhere; }
+
+/* الرئيسية: تتسع في شاشة قصيرة بدون تمرير */
+.home .bellc { width: min(200px, 22dvh, 50vw); height: min(200px, 22dvh, 50vw); box-shadow: 0 0 0 10px rgba(255, 255, 255, 0.13), 0 14px 36px rgba(0, 0, 0, 0.5); }
+.home { padding: 16px 24px; min-height: 100dvh; }
+.home-top { margin-top: clamp(8px, 3dvh, 40px); }
+.home-title { font-size: clamp(32px, 6dvh, 44px); margin: 10px 0 0; }
+.home-join { margin-top: clamp(12px, 3dvh, 28px); }
+.home-join .code-input { height: clamp(52px, 9dvh, 68px); font-size: clamp(26px, 5dvh, 34px); }
+.home-btns { gap: 10px; padding-bottom: 8px; margin-top: auto; padding-top: 12px; }
+.home .hbtn { height: clamp(48px, 8dvh, 64px); font-size: clamp(18px, 3.4dvh, 22px); }

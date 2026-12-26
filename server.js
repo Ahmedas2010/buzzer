@@ -9,8 +9,12 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 8000, pingTimeout: 8000 });
 
-const HOST_CODE = String(process.env.HOST_CODE || '').trim();
 const HOST_GRACE_MS = 60 * 1000;
+const MAX_PLAYERS = 100;
+const MAX_ROOMS = 500;
+const ROOM_EMPTY_MS = 30 * 60 * 1000;
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 const WRONG_LOCK_MS = 10 * 1000;
 const EARLY_GRACE_MS = 500;
 const AFTER_RIGHT_MS = 3000;
@@ -26,6 +30,7 @@ const pages = {
   '/display': 'display.html',
   '/style.css': 'style.css',
   '/common.js': 'common.js',
+  '/qr.js': 'qr.js',
   '/manifest.json': 'manifest.json',
   '/icon-192.png': 'icon-192.png',
   '/icon-512.png': 'icon-512.png'
@@ -39,7 +44,13 @@ app.get('/fonts/:name', (req, res) => {
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
   res.sendFile(path.join(__dirname, 'fonts', req.params.name), (err) => { if (err && !res.headersSent) res.sendStatus(404); });
 });
-app.get('/api/theme', (req, res) => res.json({ theme: THEME.v }));
+app.get('/api/theme', (req, res) => {
+  const room = rooms.get(normCode(req.query.r));
+  res.json({ theme: room ? room.theme.v : 'tv' });
+});
+app.get('/api/room', (req, res) => {
+  res.json({ exists: rooms.has(normCode(req.query.r)) });
+});
 
 /* ---------------- الحالة ---------------- */
 function freshRound() {
@@ -69,10 +80,42 @@ function freshState() {
     host: { token: null, socketId: null, lastSeen: 0 }
   };
 }
-let S = freshState();
-let answerTimer = null;
+/* ---------------- الغرف ---------------- */
+const rooms = new Map();
+const createLog = new Map();
+let R = null;
+let S = null;
+let THEME = null;
+function enter(room) { R = room; S = room.S; THEME = room.theme; }
+function inRoom(room, fn) {
+  if (rooms.get(room.code) !== room) return;
+  enter(room);
+  fn();
+}
+function normCode(x) {
+  return String(x || '').trim().toUpperCase()
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[^A-Z0-9]/g, '').slice(0, 4);
+}
+function genCode() {
+  for (let i = 0; i < 200; i++) {
+    let c = '';
+    for (let j = 0; j < 4; j++) c += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)];
+    if (!rooms.has(c)) return c;
+  }
+  return null;
+}
+function makeRoom(code, key) {
+  const room = { code, S: freshState(), theme: { v: 'tv' }, timer: null, hostKey: key, emptySince: 0 };
+  room.S.host.token = key;
+  rooms.set(code, room);
+  return room;
+}
+function destroyRoom(room) {
+  clearTimeout(room.timer);
+  rooms.delete(room.code);
+}
 const meta = new Map();
-const attempts = new Map();
 
 const tok = () => crypto.randomBytes(16).toString('hex');
 function newPid(pref) {
@@ -146,10 +189,9 @@ function rows(real) {
   return list;
 }
 const THEMES = ["tv", "cartoon", "graphic", "majlis", "neon", "pixel", "space", "paper", "desert", "manga", "ocean", "minimal", "pastel", "stadium"];
-const THEME = { v: 'tv' };
 function pub() {
   const now = Date.now();
-  const R = rows(false);
+  const shown = rows(false);
   const real = rows(true);
   const top = real[0];
   const tieAvail = S.ended && !S.hidden && !!top && top.score > 0 &&
@@ -157,13 +199,14 @@ function pub() {
   return {
     now, startedAt,
     theme: THEME.v,
+    code: R.code, maxPlayers: MAX_PLAYERS,
     mode: S.mode, teams: S.teams, practice: S.practice, entryLocked: S.entryLocked,
     hidden: S.hidden, ended: S.ended, tiebreak: S.tiebreak,
     bell: S.bell, duration: S.duration, value: S.value, question: S.question,
     first: S.round.current ? Object.assign({ unit: S.round.current }, unitInfo(S.round.current)) : null,
     endsAt: S.round.endsAt,
     verdict: S.verdict && (S.verdict.type === 'right' || S.verdict.until > now) ? { type: S.verdict.type, name: S.verdict.name, emoji: S.verdict.emoji } : null,
-    rows: R, tieAvail, canUndo: !!S.lastRuling,
+    rows: shown, tieAvail, canUndo: !!S.lastRuling,
     players: Object.values(S.players).map((p) => ({
       pid: p.pid, name: p.name, emoji: p.emoji, teamId: p.teamId,
       connected: p.sockets.size > 0, manualLock: p.manualLock, penalty: p.penalty,
@@ -193,7 +236,10 @@ function sendAll() {
   delete base._real;
   const ids = {};
   Object.values(S.players).forEach((p) => { ids[p.pid] = p.id; });
-  io.sockets.sockets.forEach((s) => {
+  const ids2 = io.sockets.adapter.rooms.get(R.code) || new Set();
+  ids2.forEach((sid) => {
+    const s = io.sockets.sockets.get(sid);
+    if (!s) return;
     const m = meta.get(s.id);
     if (m && m.role === 'player') {
       const p = S.players[m.id];
@@ -208,7 +254,7 @@ function sendAll() {
   });
 }
 const broadcast = sendAll;
-function evt(e) { io.emit('evt', e); }
+function evt(e) { io.to(R.code).emit('evt', e); }
 
 /* ---------------- منطق الجولة ---------------- */
 function openBell() {
@@ -230,7 +276,7 @@ function openBell() {
   broadcast();
 }
 function closeBell() {
-  clearTimeout(answerTimer);
+  clearTimeout(R.timer);
   S.bell = 'closed';
   S.lastClosedAt = Date.now();
   S.round.endsAt = 0;
@@ -247,10 +293,11 @@ function handlePress(p, socket) {
     S.round.endsAt = now + S.duration * 1000;
     S.round.excluded.push(u);
     if (!S.practice) S.entryLocked = true;
-    clearTimeout(answerTimer);
-    answerTimer = setTimeout(() => {
+    clearTimeout(R.timer);
+    const room = R;
+    R.timer = setTimeout(() => inRoom(room, () => {
       if (S.bell === 'answering') { S.bell = 'open'; broadcast(); }
-    }, S.duration * 1000);
+    }), S.duration * 1000);
     const info = unitInfo(u);
     socket.emit('youFirst');
     evt({ type: 'press', name: info.name, emoji: info.emoji });
@@ -268,7 +315,7 @@ function ruling(type) {
   const u = S.round.current;
   if (!u || S.ended) return;
   const now = Date.now();
-  clearTimeout(answerTimer);
+  clearTimeout(R.timer);
   const info = unitInfo(u);
   if (type === 'right') {
     const counted = !S.practice;
@@ -283,9 +330,10 @@ function ruling(type) {
     S.lastClosedAt = now;
     if (S.tiebreak) { S.tiebreak = false; S.round.onlyUnits = null; S.ended = true; }
     const stamp = now;
-    setTimeout(() => {
+    const room = R;
+    setTimeout(() => inRoom(room, () => {
       if (S.lastRulingAt === stamp && S.bell === 'closed' && S.round.finished && !S.ended && !S.tiebreak) openBell();
-    }, REOPEN_AFTER_RIGHT_MS);
+    }), REOPEN_AFTER_RIGHT_MS);
     evt({ type: 'ruling', result: 'right', name: info.name, emoji: info.emoji, value: counted ? S.value : 0 });
   } else {
     S.locks[u] = now + WRONG_LOCK_MS;
@@ -295,7 +343,8 @@ function ruling(type) {
     if (S.bell === 'answering') S.bell = 'open';
     S.lastRuling = { type, unit: u };
     S.verdict = { type: 'wrong', unit: u, name: info.name, emoji: info.emoji, until: now + WRONG_LOCK_MS };
-    setTimeout(broadcast, WRONG_LOCK_MS + 150);
+    const room2 = R;
+    setTimeout(() => inRoom(room2, broadcast), WRONG_LOCK_MS + 150);
     evt({ type: 'ruling', result: 'wrong', name: info.name, emoji: info.emoji });
   }
   broadcast();
@@ -321,7 +370,7 @@ function undo() {
   broadcast();
 }
 function resetPoints() {
-  clearTimeout(answerTimer);
+  clearTimeout(R.timer);
   S.scores = {};
   S.locks = {};
   S.ended = false;
@@ -353,27 +402,69 @@ function isHost(socket) {
   const m = meta.get(socket.id);
   return !!(m && m.role === 'host' && S.host.socketId === socket.id);
 }
-function seatFree(token) {
-  const h = S.host;
-  if (!h.token) return true;
-  if (token && token === h.token) return true;
-  const connected = h.socketId && io.sockets.sockets.has(h.socketId);
-  return !connected && Date.now() - h.lastSeen > HOST_GRACE_MS;
-}
-function takeSeat(socket, keepToken) {
-  const h = S.host;
-  if (!(keepToken && h.token === keepToken)) h.token = tok();
-  h.socketId = socket.id;
-  h.lastSeen = Date.now();
+function takeSeat(socket) {
+  S.host.socketId = socket.id;
+  S.host.lastSeen = Date.now();
   meta.set(socket.id, { role: 'host' });
 }
 
+function rateOk(ip) {
+  const now = Date.now();
+  const list = (createLog.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (list.length >= 8) { createLog.set(ip, list); return false; }
+  list.push(now);
+  createLog.set(ip, list);
+  return true;
+}
+
 io.on('connection', (socket) => {
-  socket.emit('state', Object.assign(pub(), { _real: undefined }));
+  const code = normCode(socket.handshake.query && socket.handshake.query.room);
+  const first = rooms.get(code);
+  if (first) {
+    socket.data.room = code;
+    socket.join(code);
+    enter(first);
+    first.emptySince = 0;
+    socket.emit('state', Object.assign(pub(), { _real: undefined }));
+  } else {
+    socket.data.room = '';
+    socket.emit('noRoom');
+  }
+  const on = (ev, fn) => socket.on(ev, function () {
+    const room = rooms.get(socket.data.room);
+    const args = Array.prototype.slice.call(arguments);
+    if (!room) {
+      const cb = args[args.length - 1];
+      if (typeof cb === 'function') cb({ error: 'noroom' });
+      return;
+    }
+    enter(room);
+    fn.apply(null, args);
+  });
 
-  socket.on('watch', () => { meta.set(socket.id, { role: 'display' }); sendAll(); });
+  socket.on('createRoom', (d, cb) => {
+    cb = typeof cb === 'function' ? cb : () => {};
+    d = d || {};
+    if (rooms.has(socket.data.room)) return cb({ error: 'أنت داخل غرفة بالفعل' });
+    if (!rateOk(getIp(socket))) return cb({ error: 'محاولات كثيرة، انتظر شوي' });
+    if (rooms.size >= MAX_ROOMS) return cb({ error: 'السيرفر ممتلئ حاليًا، جرّب بعد قليل' });
+    const wantCode = normCode(d.code);
+    const wantKey = String(d.key || '');
+    let c = CODE_RE.test(wantCode) && !rooms.has(wantCode) ? wantCode : genCode();
+    if (!c) return cb({ error: 'تعذّر إنشاء الغرفة' });
+    const key = /^[a-f0-9]{32}$/.test(wantKey) && c === wantCode ? wantKey : tok();
+    const room = makeRoom(c, key);
+    socket.data.room = c;
+    socket.join(c);
+    enter(room);
+    takeSeat(socket);
+    cb({ ok: true, code: c, key });
+    sendAll();
+  });
 
-  socket.on('join', (d, cb) => {
+  on('watch', () => { meta.set(socket.id, { role: 'display' }); sendAll(); });
+
+  on('join', (d, cb) => {
     cb = typeof cb === 'function' ? cb : () => {};
     d = d || {};
     const id = String(d.id || '').slice(0, 64);
@@ -382,6 +473,7 @@ io.on('connection', (socket) => {
     if (!p) {
       const name = cleanName(d.name);
       if (S.entryLocked) return cb({ error: 'الدخول مقفل حاليًا، اطلب من المقدّم يفتحه' });
+      if (Object.keys(S.players).length >= MAX_PLAYERS) return cb({ error: 'الغرفة ممتلئة' });
       if (!name) return cb({ error: 'اكتب اسمك' });
       if (nameTaken(name, id)) return cb({ error: 'الاسم محجوز، اختر اسم ثاني' });
       p = S.players[id] = {
@@ -396,65 +488,72 @@ io.on('connection', (socket) => {
     sendAll();
   });
 
-  socket.on('setTeam', (teamId) => {
+  on('setTeam', (teamId) => {
     const m = meta.get(socket.id);
     if (!m || m.role !== 'player') return;
     const p = S.players[m.id];
     if (p && teamById(String(teamId))) { p.teamId = String(teamId); sendAll(); }
   });
 
-  socket.on('press', () => {
+  on('press', () => {
     const m = meta.get(socket.id);
     if (!m || m.role !== 'player') return;
     const p = S.players[m.id];
     if (p) handlePress(p, socket);
   });
 
-  socket.on('leave', () => {
+  on('leave', () => {
     const m = meta.get(socket.id);
     if (!m || m.role !== 'player') return;
     const p = S.players[m.id];
     if (p) { kickPlayer(p); sendAll(); }
   });
 
-  socket.on('hostLogin', (d, cb) => {
+  on('hostResume', (key, cb) => {
     cb = typeof cb === 'function' ? cb : () => {};
-    d = d || {};
-    if (!HOST_CODE) return cb({ error: 'رمز المقدّم غير مضبوط في إعدادات Render' });
-    const ip = getIp(socket);
-    const a = attempts.get(ip) || { n: 0, until: 0 };
-    if (a.until > Date.now()) return cb({ error: 'محاولات كثيرة، انتظر دقيقة ثم جرّب' });
-    if (String(d.code || '').trim() !== HOST_CODE) {
-      a.n += 1;
-      if (a.n >= 5) { a.n = 0; a.until = Date.now() + 60000; }
-      attempts.set(ip, a);
-      return cb({ error: 'الرمز غير صحيح' });
-    }
-    attempts.delete(ip);
-    if (!seatFree(String(d.token || ''))) return cb({ error: 'فيه مقدّم موجود حاليًا' });
-    takeSeat(socket, String(d.token || ''));
-    cb({ ok: true, token: S.host.token });
+    if (!key || String(key) !== R.hostKey) return cb({ error: 'login' });
+    takeSeat(socket);
+    cb({ ok: true });
     sendAll();
   });
 
-  socket.on('hostResume', (token, cb) => {
-    cb = typeof cb === 'function' ? cb : () => {};
-    if (!token || String(token) !== S.host.token) return cb({ error: 'login' });
-    takeSeat(socket, String(token));
-    cb({ ok: true, token: S.host.token });
-    sendAll();
-  });
-
-  socket.on('cmd', (c, cb) => {
+  on('cmd', (c, cb) => {
     cb = typeof cb === 'function' ? cb : () => {};
     if (!isHost(socket) || !c) return cb({ error: 'not host' });
     const a = c.a;
     switch (a) {
       case 'hostExit':
         THEME.v = 'tv';
-        S.host = { token: null, socketId: null, lastSeen: 0 };
+        S.host.socketId = null;
+        S.host.lastSeen = Date.now();
         meta.set(socket.id, { role: 'display' });
         break;
+      case 'closeRoom': {
+        const room = R;
+        io.to(room.code).emit('roomClosed');
+        const ids = Array.from(io.sockets.adapter.rooms.get(room.code) || []);
+        ids.forEach((sid) => {
+          const sk = io.sockets.sockets.get(sid);
+          if (sk) { sk.leave(room.code); sk.data.room = ''; meta.delete(sid); }
+        });
+        destroyRoom(room);
+        return cb({ ok: true });
+      }
+      case 'newCode': {
+        const nc = genCode();
+        if (!nc) return cb({ error: 'تعذّر تغيير الرمز' });
+        const old = R.code;
+        const ids = Array.from(io.sockets.adapter.rooms.get(old) || []);
+        rooms.delete(old);
+        R.code = nc;
+        rooms.set(nc, R);
+        ids.forEach((sid) => {
+          const sk = io.sockets.sockets.get(sid);
+          if (sk) { sk.leave(old); sk.join(nc); sk.data.room = nc; }
+        });
+        io.to(nc).emit('roomCode', nc);
+        break;
+      }
       case 'setMode':
         if (c.mode === 'solo' || c.mode === 'teams') S.mode = c.mode;
         break;
@@ -508,13 +607,13 @@ io.on('connection', (socket) => {
         break;
       }
       case 'end':
-        clearTimeout(answerTimer);
+        clearTimeout(R.timer);
         S.ended = true; S.bell = 'closed'; S.tiebreak = false; S.hidden = false;
         break;
       case 'hide': S.hidden = !!c.on; break;
       case 'reveal':
         S.hidden = false; S.ended = true; S.bell = 'closed';
-        clearTimeout(answerTimer);
+        clearTimeout(R.timer);
         evt({ type: 'reveal' });
         break;
       case 'tiebreak': {
@@ -530,10 +629,11 @@ io.on('connection', (socket) => {
       case 'clearAll': {
         Object.values(S.players).slice().forEach(kickPlayer);
         const keep = { host: S.host, mode: S.mode };
-        clearTimeout(answerTimer);
+        clearTimeout(R.timer);
         S = freshState();
         S.host = keep.host;
         S.mode = keep.mode;
+        R.S = S;
         break;
       }
       case 'restore': {
@@ -581,6 +681,9 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     const m = meta.get(socket.id);
     meta.delete(socket.id);
+    const room = rooms.get(socket.data.room);
+    if (!room) return;
+    enter(room);
     if (m && m.role === 'player') {
       const p = S.players[m.id];
       if (p) p.sockets.delete(socket.id);
@@ -588,16 +691,30 @@ io.on('connection', (socket) => {
     if (S.host.socketId === socket.id) {
       S.host.socketId = null;
       S.host.lastSeen = Date.now();
-      setTimeout(() => {
+      setTimeout(() => inRoom(room, () => {
         if (!S.host.socketId && Date.now() - S.host.lastSeen >= HOST_GRACE_MS) { THEME.v = 'tv'; sendAll(); }
-      }, HOST_GRACE_MS + 500);
+      }), HOST_GRACE_MS + 500);
     }
     sendAll();
   });
 });
 
+/* حذف الغرف الفاضية بعد نصف ساعة */
+setInterval(() => {
+  const now = Date.now();
+  rooms.forEach((room) => {
+    const n = (io.sockets.adapter.rooms.get(room.code) || new Set()).size;
+    if (n > 0) { room.emptySince = 0; return; }
+    if (!room.emptySince) { room.emptySince = now; return; }
+    if (now - room.emptySince > ROOM_EMPTY_MS) destroyRoom(room);
+  });
+  createLog.forEach((list, ip) => {
+    const l = list.filter((t) => now - t < 10 * 60 * 1000);
+    if (l.length) createLog.set(ip, l); else createLog.delete(ip);
+  });
+}, 60 * 1000).unref();
+
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log('Buzzer server on port ' + PORT);
-  if (!HOST_CODE) console.log('تنبيه: HOST_CODE غير مضبوط، لن يستطيع أحد الدخول كمقدّم');
 });

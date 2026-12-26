@@ -63,9 +63,12 @@
 <script>
 'use strict';
 var EMOJIS = ['🦁', '🚀', '⚽', '🐯', '🦅', '🔥', '⭐', '🐺', '🦊', '🐼', '👑', '🎯'];
-var socket = io();
+var ROOM = getRoomParam();
+if (!ROOM) location.replace('/');
+var socket = io({ query: { room: ROOM } });
 var S = null;
 var joined = false;
+var retryTimer = null;
 var chosenEmoji = localStorage.getItem('bz_emoji') || '';
 var muted = localStorage.getItem('bz_mute') === '1';
 var wakeLock = null;
@@ -111,12 +114,13 @@ function doJoin(name, emoji, fromAuto) {
       joined = true;
       localStorage.setItem('bz_name', name);
       localStorage.setItem('bz_emoji', emoji || '');
+      localStorage.setItem('bz_room', ROOM);
       $('joinBox').classList.add('hidden');
       $('game').classList.remove('hidden');
       requestWake();
       if (S) render();
     } else {
-      showJoin((res && res.error) || 'تعذّر الدخول');
+      showJoin(errText((res && res.error) || 'تعذّر الدخول'));
     }
   });
 }
@@ -131,19 +135,35 @@ $('nameIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') $(
 
 socket.on('connect', function () {
   var n = localStorage.getItem('bz_name');
-  if (n) doJoin(n, localStorage.getItem('bz_emoji') || '', true);
+  if (n && localStorage.getItem('bz_room') === ROOM) doJoin(n, localStorage.getItem('bz_emoji') || '', true);
   else showJoin('');
+});
+socket.on('noRoom', function () {
+  showJoin('الغرفة غير موجودة أو انتهت. نحاول نرجع تلقائيًا...');
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () { socket.disconnect(); socket.connect(); }, 4000);
+});
+socket.on('roomClosed', function () {
+  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id', 'bz_room'].forEach(function (k) { localStorage.removeItem(k); });
+  toast('المقدّم أغلق الغرفة');
+  setTimeout(function () { location.href = '/'; }, 1800);
+});
+socket.on('roomCode', function (code) {
+  ROOM = code;
+  localStorage.setItem('bz_room', code);
+  setRoomQuery(socket, code);
+  try { history.replaceState(null, '', '/player?r=' + code); } catch (e) { /* ignore */ }
 });
 
 socket.on('kicked', function () {
-  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
+  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id', 'bz_room'].forEach(function (k) { localStorage.removeItem(k); });
   location.href = '/';
 });
 
 $('leaveBtn').onclick = function () {
   if (!confirm('تبي تطلع من المسابقة؟')) return;
   socket.emit('leave');
-  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id'].forEach(function (k) { localStorage.removeItem(k); });
+  ['bz_name', 'bz_emoji', 'bz_team', 'bz_id', 'bz_room'].forEach(function (k) { localStorage.removeItem(k); });
   location.href = '/';
 };
 

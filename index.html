@@ -14,12 +14,43 @@
     <div class="bellc"><svg viewBox="0 0 24 24" width="120" height="120" aria-hidden="true" fill="#7c2d12"><path d="M12 3a1 1 0 0 1 1 1v.6A6 6 0 0 1 18 10.5v3.2l1.6 2.6a1 1 0 0 1-.86 1.5H5.26a1 1 0 0 1-.86-1.5L6 13.7v-3.2A6 6 0 0 1 11 4.6V4a1 1 0 0 1 1-1Z"/><path d="M9.5 19h5a2.5 2.5 0 0 1-5 0Z"/></svg></div>
     <h1 class="home-title">الجرس</h1>
   </div>
+  <div class="home-join">
+    <label class="field-label" for="codeIn">رمز الغرفة</label>
+    <input id="codeIn" class="code-input" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="4" placeholder="KX7P" dir="ltr">
+    <div id="homeErr" class="err"></div>
+  </div>
   <div class="home-btns">
-    <a class="hbtn gold" href="/player">لاعب</a>
-    <a class="hbtn" href="/host">مقدّم</a>
-    <a class="hbtn" href="/display">شاشة العرض</a>
+    <a class="hbtn gold" id="playBtn" href="#">لاعب</a>
+    <a class="hbtn" id="dispBtn" href="#">شاشة العرض</a>
+    <a class="hbtn" id="hostBtn" href="/host">مقدّم: سوّ غرفة</a>
   </div>
 </div>
-<script>fetch('/api/theme').then(function(r){return r.json()}).then(function(j){document.documentElement.dataset.theme=j.theme}).catch(function(){});</script>
+<script src="/common.js"></script>
+<script>
+'use strict';
+var codeIn = $('codeIn');
+try {
+  var last = localStorage.getItem('bz_room');
+  if (last) codeIn.value = normCodeC(last);
+  var h = JSON.parse(localStorage.getItem('bz_host') || 'null');
+  if (h && h.code) $('hostBtn').textContent = 'مقدّم: غرفتي ' + h.code;
+} catch (e) { /* ignore */ }
+codeIn.addEventListener('input', function () {
+  var v = normCodeC(codeIn.value);
+  if (codeIn.value !== v) codeIn.value = v;
+  $('homeErr').textContent = '';
+});
+function go(path) {
+  var c = normCodeC(codeIn.value);
+  if (c.length !== 4) { $('homeErr').textContent = 'اكتب رمز الغرفة (4 خانات)'; codeIn.focus(); return; }
+  fetch('/api/room?r=' + c).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.exists) { $('homeErr').textContent = 'ما فيه غرفة بهذا الرمز'; return; }
+    location.href = path + '?r=' + c;
+  }).catch(function () { location.href = path + '?r=' + c; });
+}
+$('playBtn').onclick = function (e) { e.preventDefault(); go('/player'); };
+$('dispBtn').onclick = function (e) { e.preventDefault(); go('/display'); };
+codeIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') $('playBtn').click(); });
+</script>
 </body>
 </html>

@@ -12,17 +12,29 @@
 <div class="wrap host">
 
   <div id="loginBox" class="card hidden" style="max-width:420px;margin:40px auto">
-    <h1>دخول المقدّم</h1>
-    <p class="muted">اكتب الرمز السري</p>
-    <input id="codeIn" type="password" inputmode="numeric" maxlength="12" placeholder="الرمز" autocomplete="off">
-    <button id="loginBtn" class="btn big block">دخول</button>
+    <h1>غرفة جديدة</h1>
+    <p class="muted">تسوّي غرفة برمز عشوائي، واللاعبون يدخلون بالرمز أو بالباركود.</p>
+    <button id="loginBtn" class="btn big block">سوّ غرفة</button>
     <div id="loginErr" class="err"></div>
+    <a href="/" class="muted" style="display:block;text-align:center;margin-top:12px">رجوع</a>
   </div>
 
   <div id="panel" class="hidden">
     <div class="top">
       <h1>لوحة المقدّم</h1>
       <button id="exitBtn" class="btn sm dark">خروج</button>
+    </div>
+    <div class="card roomcard">
+      <div id="hostQr" class="qrbox"></div>
+      <div class="info">
+        <div class="muted">رمز الغرفة</div>
+        <div id="roomCode" class="rcode"></div>
+        <div class="muted" id="playerCount"></div>
+        <div class="row">
+          <button id="copyLink" class="btn sm blue">نسخ رابط الدخول</button>
+          <a id="openDisplay" class="btn sm gray" target="_blank" rel="noopener" style="text-decoration:none">فتح شاشة العرض</a>
+        </div>
+      </div>
     </div>
     <div id="statusLine" class="status-chip"></div>
     <div id="practiceBanner" class="banner hidden">وضع التجربة شغّال: النقاط ما تنحسب</div>
@@ -109,14 +121,33 @@
       </div>
       <div class="muted">تصفير النقاط يبقي اللاعبين والفرق. مسح كل شيء يمسح اللاعبين والنقاط.</div>
     </div>
+
+    <details class="card">
+      <summary class="section-title" style="cursor:pointer;min-height:44px">إعدادات الغرفة</summary>
+      <div class="muted" style="margin-bottom:8px">تغيير الرمز يوقف دخول أي شخص يعرف الرمز القديم، واللاعبون المتصلون ينتقلون تلقائيًا. إغلاق الغرفة يطرد الجميع ويحذفها.</div>
+      <div class="row">
+        <button id="newCodeBtn" class="btn gray">تغيير الرمز</button>
+        <button id="closeRoomBtn" class="btn red">إغلاق الغرفة</button>
+      </div>
+    </details>
   </div>
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/common.js"></script>
+<script src="/qr.js"></script>
 <script>
 'use strict';
-var socket = io();
+var STORE = 'bz_host';
+function loadStored() {
+  try {
+    var o = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (o && /^[A-Z2-9]{4}$/.test(o.code) && /^[a-f0-9]{32}$/.test(o.key)) return o;
+  } catch (e) { /* ignore */ }
+  return null;
+}
+var stored = loadStored();
+var socket = io({ query: { room: stored ? stored.code : '' } });
 var S = null;
 var COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#a855f7', '#ec4899', '#f97316', '#14b8a6'];
 var teamColor = COLORS[0];
@@ -128,7 +159,7 @@ var lastSaved = '';
 
 function cmd(o, cb) {
   socket.emit('cmd', o, function (res) {
-    if (res && res.error) toast(res.error);
+    if (res && res.error) toast(errText(res.error));
     if (cb) cb(res);
   });
 }
@@ -136,7 +167,7 @@ function showLogin(err) {
   authed = false;
   $('loginBox').classList.remove('hidden');
   $('panel').classList.add('hidden');
-  $('loginErr').textContent = err || '';
+  $('loginErr').textContent = err ? errText(err) : '';
 }
 function showPanel() {
   authed = true;
@@ -144,31 +175,60 @@ function showPanel() {
   $('panel').classList.remove('hidden');
 }
 
+function enterRoom() {
+  socket.emit('hostResume', stored.key, function (res) {
+    if (res && res.ok) { showPanel(); return; }
+    if (res && res.error === 'noroom') {
+      /* السيرفر نسي الغرفة (إعادة تشغيل): نرجعها بنفس الرمز */
+      socket.emit('createRoom', { code: stored.code, key: stored.key }, function (r2) {
+        if (r2 && r2.ok) showPanel();
+        else showLogin((r2 && r2.error) || '');
+      });
+    } else {
+      localStorage.removeItem(STORE);
+      stored = null;
+      showLogin('');
+    }
+  });
+}
 socket.on('connect', function () {
-  var t = localStorage.getItem('bz_host_token');
-  if (t) {
-    socket.emit('hostResume', t, function (res) {
-      if (res && res.ok) showPanel();
-      else { localStorage.removeItem('bz_host_token'); showLogin(''); }
-    });
-  } else showLogin('');
+  if (stored) enterRoom();
+  else showLogin('');
 });
 $('loginBtn').onclick = function () {
-  socket.emit('hostLogin', { code: $('codeIn').value, token: localStorage.getItem('bz_host_token') || '' }, function (res) {
+  socket.emit('createRoom', {}, function (res) {
     if (res && res.ok) {
-      localStorage.setItem('bz_host_token', res.token);
-      $('codeIn').value = '';
-      showPanel();
-    } else showLogin((res && res.error) || 'تعذّر الدخول');
+      localStorage.setItem(STORE, JSON.stringify({ code: res.code, key: res.key }));
+      location.reload();
+    } else showLogin((res && res.error) || 'تعذّر إنشاء الغرفة');
   });
 };
-$('codeIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') $('loginBtn').click(); });
 $('exitBtn').onclick = function () {
-  cmd({ a: 'hostExit' }, function () {
-    localStorage.removeItem('bz_host_token');
-    location.href = '/';
-  });
+  cmd({ a: 'hostExit' }, function () { location.href = '/'; });
 };
+$('copyLink').onclick = function () {
+  if (!S) return;
+  var url = joinUrl(S.code);
+  if (navigator.share) {
+    navigator.share({ title: 'الجرس', text: 'ادخل المسابقة، رمز الغرفة ' + S.code, url: url }).catch(function () {});
+    return;
+  }
+  copyText(url, function (ok) { toast(ok ? 'تم نسخ الرابط' : 'تعذّر النسخ: ' + url); });
+};
+$('newCodeBtn').onclick = function () {
+  if (confirm('تغيّر رمز الغرفة؟ اللاعبون المتصلون ينتقلون تلقائيًا.')) cmd({ a: 'newCode' });
+};
+$('closeRoomBtn').onclick = function () {
+  if (confirm('تغلق الغرفة؟ يطرد كل اللاعبين وتنحذف الغرفة.')) {
+    cmd({ a: 'closeRoom' }, function (res) {
+      if (res && res.ok) { localStorage.removeItem(STORE); location.href = '/'; }
+    });
+  }
+};
+socket.on('roomCode', function (code) {
+  if (stored) { stored.code = code; localStorage.setItem(STORE, JSON.stringify(stored)); }
+  setRoomQuery(socket, code);
+});
 
 socket.on('state', function (st) {
   S = st;
@@ -286,9 +346,14 @@ function statusText() {
   if (s.bell === 'open') return 'الجرس مفتوح';
   return 'ضغط أول: ' + (s.first ? (s.first.emoji ? s.first.emoji + ' ' : '') + s.first.name : '');
 }
+var lastQrCode = '';
 function render() {
   backupStep();
   var s = S;
+  $('roomCode').textContent = s.code || '';
+  $('playerCount').textContent = s.players.length + ' لاعب' + (s.entryLocked ? ' (الدخول مقفل)' : '');
+  $('openDisplay').href = '/display?r=' + s.code;
+  if (lastQrCode !== s.code) { lastQrCode = s.code; drawQR($('hostQr'), joinUrl(s.code)); }
   var line = $('statusLine');
   line.textContent = statusText() + (s.tiebreak ? ' (سؤال فاصل)' : '') + (s.hidden ? ' (النقاط مخفية)' : '');
   $('practiceBanner').classList.toggle('hidden', !s.practice);
