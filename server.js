@@ -13,6 +13,7 @@ const HOST_GRACE_MS = 60 * 1000;
 const MAX_PLAYERS = 100;
 const MAX_ROOMS = 500;
 const ROOM_EMPTY_MS = 30 * 60 * 1000;
+const ROOM_EXIT_MS = Number(process.env.ROOM_EXIT_MS) || 150 * 1000;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const CODE_RE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$/;
 const WRONG_LOCK_MS = 10 * 1000;
@@ -113,6 +114,7 @@ function makeRoom(code, key) {
 }
 function destroyRoom(room) {
   clearTimeout(room.timer);
+  clearTimeout(room.exitTimer);
   rooms.delete(room.code);
 }
 const meta = new Map();
@@ -402,7 +404,17 @@ function isHost(socket) {
   const m = meta.get(socket.id);
   return !!(m && m.role === 'host' && S.host.socketId === socket.id);
 }
+function shutRoom(room) {
+  io.to(room.code).emit('roomClosed');
+  const ids = Array.from(io.sockets.adapter.rooms.get(room.code) || []);
+  ids.forEach((sid) => {
+    const sk = io.sockets.sockets.get(sid);
+    if (sk) { sk.leave(room.code); sk.data.room = ''; meta.delete(sid); }
+  });
+  destroyRoom(room);
+}
 function takeSeat(socket) {
+  clearTimeout(R.exitTimer);
   S.host.socketId = socket.id;
   S.host.lastSeen = Date.now();
   meta.set(socket.id, { role: 'host' });
@@ -531,21 +543,20 @@ io.on('connection', (socket) => {
     if (!isHost(socket) || !c) return cb({ error: 'not host' });
     const a = c.a;
     switch (a) {
-      case 'hostExit':
+      case 'hostExit': {
         THEME.v = 'tv';
+        const room = R;
+        clearTimeout(room.exitTimer);
+        room.exitTimer = setTimeout(() => {
+          if (rooms.get(room.code) === room && !room.S.host.socketId) shutRoom(room);
+        }, ROOM_EXIT_MS);
         S.host.socketId = null;
         S.host.lastSeen = Date.now();
         meta.set(socket.id, { role: 'display' });
         break;
+      }
       case 'closeRoom': {
-        const room = R;
-        io.to(room.code).emit('roomClosed');
-        const ids = Array.from(io.sockets.adapter.rooms.get(room.code) || []);
-        ids.forEach((sid) => {
-          const sk = io.sockets.sockets.get(sid);
-          if (sk) { sk.leave(room.code); sk.data.room = ''; meta.delete(sid); }
-        });
-        destroyRoom(room);
+        shutRoom(R);
         return cb({ ok: true });
       }
       case 'newCode': {
