@@ -86,11 +86,7 @@
 
     <div class="card">
       <div class="section-title">شكل الموقع</div>
-      <div id="themeBtns" class="chips">
-        <button class="chip" data-theme="tv">تلفزيون</button>
-        <button class="chip" data-theme="cartoon">كرتوني</button>
-        <button class="chip" data-theme="graphic">جرافيك</button>
-      </div>
+      <div id="themeBtns" class="chips"></div>
     </div>
 
     <div class="card">
@@ -245,6 +241,11 @@ $('addTeam').onclick = function () {
   cmd({ a: 'addTeam', name: n, color: teamColor }, function (res) { if (res && res.ok) $('teamName').value = ''; });
 };
 $('entryBtn').onclick = function () { cmd({ a: 'setEntryLocked', on: !S.entryLocked }); };
+var THEME_LABELS = {"tv": "تلفزيون", "cartoon": "كرتوني", "graphic": "جرافيك", "majlis": "مجلس", "neon": "نيون", "pixel": "بكسل", "space": "فضاء", "paper": "ورقي", "desert": "صحراء", "manga": "مانغا", "ocean": "بحر", "minimal": "بسيط", "pastel": "باستيل", "stadium": "ملعب"};
+Object.keys(THEME_LABELS).forEach(function (k) {
+  var b = el('button', { class: 'chip', 'data-theme': k }, THEME_LABELS[k]);
+  $('themeBtns').appendChild(b);
+});
 Array.prototype.forEach.call(document.querySelectorAll('#themeBtns .chip'), function (b) {
   b.onclick = function () { cmd({ a: 'setTheme', v: b.dataset.theme }); };
 });

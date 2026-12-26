@@ -145,7 +145,7 @@ function rows(real) {
   }
   return list;
 }
-const THEMES = ['tv', 'cartoon', 'graphic'];
+const THEMES = ["tv", "cartoon", "graphic", "majlis", "neon", "pixel", "space", "paper", "desert", "manga", "ocean", "minimal", "pastel", "stadium"];
 const THEME = { v: 'tv' };
 function pub() {
   const now = Date.now();
